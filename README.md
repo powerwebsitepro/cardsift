@@ -1,0 +1,46 @@
+# cardsift
+
+> **Early development.** cardsift is not released yet. The first beta will be `0.1.0-beta.1`.
+
+cardsift scans a Windows computer for payment card numbers (PANs) and magnetic stripe track 1 and track 2 data, and writes a report of where it found them. Full card numbers are never written to the report, the console or the logs.
+
+## What it finds
+
+- Card numbers written as one run of digits, or grouped with spaces or dashes (`4111 1111 1111 1111`), that pass brand range, length and Luhn checks.
+- Track 1 and track 2 data, with or without start and end sentinels.
+- Text in ASCII, UTF-8 and UTF-16 (little- and big-endian).
+
+## Usage
+
+```powershell
+cardsift                      # scan all of C:\
+cardsift C:\Data C:\Exports   # scan only these folders or files
+cardsift --exclude C:\Temp    # skip a folder (repeatable)
+cardsift --fast               # don't run in low-priority background mode
+```
+
+Run it as administrator to scan files your account can't normally read. Without administrator rights it runs a limited scan and skips those files.
+
+Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Nothing found |
+| 1 | Card data found |
+| 2 | Nothing found, but some files couldn't be scanned |
+| 3 | Error |
+
+## Known gaps
+
+- Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
+- ZIP, DOCX, XLSX and other compressed or container files aren't opened. They're listed in the report as not scanned.
+- Cloud-only files (OneDrive, Dropbox placeholders) aren't downloaded or scanned.
+- Only drive `C:\` is supported.
+
+## Design
+
+See [docs/design.md](docs/design.md).
+
+## License
+
+Apache 2.0. See [LICENSE](LICENSE).
