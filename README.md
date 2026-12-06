@@ -30,6 +30,24 @@ Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are s
 | 2 | Nothing found, but some files couldn't be scanned |
 | 3 | Error |
 
+## Download and verify
+
+Download `cardsift.exe` and `SHA256SUMS.txt` from the [releases page](https://github.com/powerwebsitepro/cardsift/releases). It's a single file; no installer.
+
+Check that the file is the one GitHub Actions built:
+
+```powershell
+gh attestation verify cardsift.exe --repo powerwebsitepro/cardsift
+```
+
+Or compare the checksum with `SHA256SUMS.txt`:
+
+```powershell
+(Get-FileHash cardsift.exe -Algorithm SHA256).Hash
+```
+
+cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time you run it.
+
 ## Known gaps
 
 - Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
