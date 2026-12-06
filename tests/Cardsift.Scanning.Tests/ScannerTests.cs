@@ -167,6 +167,23 @@ public class ScannerTests
     }
 
     [Fact]
+    public void Containers_are_counted_separately_and_dont_make_the_scan_incomplete()
+    {
+        using var t = new TempFolder();
+        t.WriteBytes("a.zip", [0x50, 0x4B, 0x03, 0x04, 1, 2, 3]);
+        t.WriteBytes("b.pdf", [.. "%PDF-1.7"u8]);
+        ScanResult r = Run(t);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(2, r.Containers);
+        Assert.Equal(0, r.NotScanned);
+        List<JsonElement> records = Records(r);
+        Assert.Equal(2, records[^1].GetProperty("containers").GetInt64());
+        Assert.Equal(0, records[^1].GetProperty("not_scanned").GetInt64());
+        Assert.Equal(2, OfType(records, "not_scanned").Count);
+    }
+
+    [Fact]
     public void Junctions_are_not_followed()
     {
         using var t = new TempFolder();

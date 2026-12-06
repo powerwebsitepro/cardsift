@@ -141,7 +141,9 @@ public static class Scanner
                 result.FilesScanned++;
                 if (outcome.IsContainer)
                 {
-                    RecordNotScanned(path, NotScannedReason.Container, runMode, report, result);
+                    // Listed in the report, but counted separately: a known gap, not a scan problem.
+                    report.WriteNotScanned(path, NotScannedReason.Container);
+                    result.Containers++;
                 }
 
                 break;

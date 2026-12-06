@@ -72,6 +72,12 @@ public sealed class ScanResult
     /// <summary><c>not_scanned</c> records written.</summary>
     public long NotScanned { get; set; }
 
+    /// <summary>
+    /// Compressed or container files (ZIP, DOCX, PDF, ...). Their raw bytes are scanned but the files inside
+    /// are not opened. They are a known gap, so they don't make the scan incomplete.
+    /// </summary>
+    public long Containers { get; set; }
+
     /// <summary><c>scan_error</c> records written.</summary>
     public long ScanErrors { get; set; }
 

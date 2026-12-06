@@ -7,8 +7,9 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Description>cardsift command-line scanner.</Description>
   </PropertyGroup>
-  <!-- Release builds: dotnet publish src/Cardsift.Cli -c Release -r win-x64 -->
-  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+  <!-- Windows x64 only for now. Release build: dotnet publish src/Cardsift.Cli -c Release -->
+  <PropertyGroup>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

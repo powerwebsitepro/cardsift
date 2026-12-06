@@ -77,6 +77,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteNumber("bytes_scanned", result.BytesScanned);
         j.WriteNumber("findings", result.Findings);
         j.WriteNumber("not_scanned", result.NotScanned);
+        j.WriteNumber("containers", result.Containers);
         j.WriteNumber("scan_errors", result.ScanErrors);
         j.WriteNumber("links_skipped", result.LinksSkipped);
         j.WriteBoolean("limited_scan", result.RunMode == RunMode.StandardUser);
