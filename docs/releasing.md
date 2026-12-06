@@ -20,6 +20,10 @@ Releases are built only by the `Release` GitHub Actions workflow (`.github/workf
 
 If the workflow fails, nothing is published. Fix the problem, delete the tag (`git push origin :refs/tags/v0.1.0-beta.1` and `git tag -d v0.1.0-beta.1`), and tag again.
 
+## Dry run
+
+Actions → Release → Run workflow runs every step except the attestation and the release, and keeps the built files as a workflow artifact for 3 days. Use it to test changes to the workflow.
+
 ## Version numbers
 
 Semantic versioning: `0.1.0-beta.1`, `0.1.0-beta.2` … `0.1.0` (MVP) → `0.2.0` … → `1.0.0`.
