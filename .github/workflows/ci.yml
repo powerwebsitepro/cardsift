@@ -1,0 +1,41 @@
+# Build and test on every pull request and on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      # Fails if packages.lock.json doesn't match the project files.
+      - name: Restore (locked)
+        run: dotnet restore --locked-mode
+
+      # Warnings are errors (Directory.Build.props).
+      - name: Build
+        run: dotnet build --no-restore --configuration Release
+
+      # Includes the card-data-leak tests: no full card number in report, log or console.
+      - name: Test
+        run: dotnet test --no-build --configuration Release --logger "console;verbosity=normal"
