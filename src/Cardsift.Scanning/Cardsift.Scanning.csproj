@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Needed by the LibraryImport source generator for the Windows API calls. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Description>Windows file scanning, report and log for cardsift.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Cardsift.Detection\Cardsift.Detection.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cardsift.Scanning.Tests" />
+    <InternalsVisibleTo Include="cardsift" />
+    <InternalsVisibleTo Include="Cardsift.Cli.Tests" />
+  </ItemGroup>
+</Project>
