@@ -21,8 +21,8 @@
 
   <PropertyGroup Condition="'$(IsTestProject)' == 'true' or $(MSBuildProjectName.EndsWith('.Tests'))">
     <IsPackable>false</IsPackable>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Kept on so the unused-using rule (IDE0005) runs in tests; missing XML comments (CS1591) are fine there. -->
     <!-- Test naming and style rules that don't fit test code. -->
-    <NoWarn>$(NoWarn);CA1707;CA1515;CA1861;CA2007;CA1062;CA1305;CA1307;CA1310;CA1849;CA5394</NoWarn>
+    <NoWarn>$(NoWarn);CS1591;CA1707;CA1515;CA1861;CA2007;CA1062;CA1305;CA1307;CA1310;CA1849;CA5394</NoWarn>
   </PropertyGroup>
 </Project>
