@@ -1,0 +1,252 @@
+# cardsift design
+
+cardsift is a command-line scanner that finds payment card numbers (PANs) and magnetic stripe track 1 and track 2 data in files on a Windows computer. It reports where it found them without ever writing a full card number anywhere.
+
+This document records the design decisions for the first phase, why each was made, the options that were considered and what is planned for later.
+
+Status: **Phase 1, before beta.** Version numbers start at `0.1.0-beta.1`.
+
+---
+
+## 1. Goals
+
+| Goal | Meaning |
+|---|---|
+| A finished, working tool | Phase 1 ends with a released, documented tool that does one job well. |
+| A hard problem done carefully | Correct detection across encodings and chunk boundaries, safe handling of sensitive data in memory and output, and predictable behaviour on a real Windows disk. |
+| Get the MVP to beta fast | Features that are not needed for a useful first scan wait until after beta. |
+
+Non-goals for phase 1: a GUI, other drives or network shares, Linux, archive and Office file parsing, false-positive scoring.
+
+---
+
+## 2. Scope of the MVP
+
+### 2.1 What is detected
+
+| Detected in v1 | Not in v1 |
+|---|---|
+| PANs written as one digit run, or grouped with spaces or dashes | PANs inside longer digit runs (see 2.2) |
+| Track 1 data, with or without the `%` and `?` sentinels | EMV "track 2 equivalent" data (`D` separator, hex) — planned for v2 |
+| Track 2 data, with or without the `;` and `?` sentinels | Standalone CVV, PIN, expiry dates or cardholder names |
+
+A candidate PAN must pass all of these checks:
+
+1. **Length** 12–19 digits.
+2. **Brand / IIN range** from a built-in table (Visa, Mastercard, American Express, Discover, JCB, Diners Club, UnionPay, Maestro and others). Unknown prefixes are rejected.
+3. **Brand length**: the length must be valid for that brand.
+4. **Luhn check digit.**
+5. **Grouping**: separators are allowed only in common layouts (4-4-4-4, 4-4-4-4-3, 4-6-5 for Amex, 4-6-4 for Diners) and must be one kind (all spaces or all dashes).
+6. **Boundaries**: the number must not be joined to a letter, digit or underscore on either side.
+
+**Track 1:** `%B` + PAN + `^` + name + `^` + YYMM expiry + 3-digit service code + discretionary data + `?`.
+**Track 2:** `;` + PAN + `=` + YYMM expiry + 3-digit service code + discretionary data + `?`.
+Sentinels are optional. The PAN inside track data must pass the same checks as a plain PAN.
+
+### 2.2 Known gaps (documented in the README)
+
+- **PANs embedded in longer digit runs**, for example fixed-width batch records. These are skipped in v1 because without the record layout almost every long digit run contains a Luhn-valid substring. A later version may detect fixed-width record structure.
+- **Containers and compressed files** (ZIP, DOCX, XLSX, PDF streams and so on) are read as raw bytes, which finds nothing inside compressed content. They are listed in the report as `not_scanned` with reason `container`.
+- **Cloud-only placeholder files** are never downloaded (see 2.4).
+- **Other encodings** (UTF-32, EBCDIC, code pages that are not ASCII-compatible) are not decoded.
+
+### 2.3 What is scanned
+
+| Decision | Reason | Options considered |
+|---|---|---|
+| Default with no arguments: **the whole of `C:\`** | A card data scan is only useful if it covers the disk. | Current folder only; user profile only. |
+| The user may name **folders or files instead**, on `C:\` only | Narrow scans for testing and follow-up. | All drives in v1 — rejected to reach beta sooner. |
+| Other drives and network drives | Later phase. | |
+| `--exclude <path>` (repeatable), recorded in the report | The user decides what to skip and the report shows it. | Built-in skip lists. |
+| **Nothing is skipped automatically**, not even `C:\Windows` | Card data turns up in unexpected places; silent skips make results untrustworthy. | Skip system folders by default. |
+| The `%USERPROFILE%\cardsift` folder is always skipped and recorded as an exclusion | The scanner must not find its own reports. | Refuse to write a report inside a scanned folder — rejected because it conflicts with the default full scan. |
+
+### 2.4 Windows file handling
+
+| Situation | Behaviour | Reason |
+|---|---|---|
+| **Run as standard user** | Access-denied files are skipped silently: no per-file record, no count. The console says this is a limited scan. | A standard-user scan of `C:\` hits hundreds of thousands of access-denied files; listing them adds noise and no value. |
+| **Run as administrator** | Every file the account can read is scanned. Access-denied files are reported as `not_scanned`. | |
+| **Elevation** | cardsift never asks for elevation itself. The report's first record states the run mode. | The user chooses. |
+| **Locked files** | Skipped immediately with no retry, each listed as `not_scanned` / `locked`. | Retrying slows a full scan for little gain. |
+| **Junctions and symbolic links** | Not followed. | Avoids loops and double counting. `.lnk` shortcuts are ordinary files and are scanned. |
+| **Cloud-only placeholders** (OneDrive, Dropbox and similar) | Skipped, never downloaded. Already downloaded copies are scanned. | Scanning must not trigger downloads. Follow-up after phase 1. |
+| **File size** | No limit. Files are read in ~1 MB chunks so memory use stays constant. | A size limit would hide large logs and database dumps, which are common places for card data. |
+| **Long scans** | The console shows the file being scanned. | |
+
+### 2.5 Text encodings
+
+Every file is read as raw bytes and searched as:
+
+- ASCII / UTF-8 (digits and separators are single bytes in both), and
+- UTF-16 little-endian and big-endian, at both byte alignments.
+
+A finding records which encoding it was found in.
+
+---
+
+## 3. Output
+
+### 3.1 Report file
+
+- Format: **JSON Lines** (one JSON object per line), so a partial report is still readable and the file can be streamed.
+- Location: `%USERPROFILE%\cardsift\reports\cardsift-YYYYMMDD-HHMMSS.jsonl`. A new file per scan; never overwritten.
+- The folder is created if missing and is readable only by the current user.
+- Profile root, not Documents, to avoid OneDrive syncing card data reports.
+- No automatic deletion of old reports.
+
+Record types:
+
+| `type` | When | Main fields |
+|---|---|---|
+| `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode |
+| `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding` |
+| `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
+| `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
+| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts |
+
+A missing `summary` line means the scan was interrupted or crashed.
+
+**Location:** `line` (1-based) for findings in text files; `offset` (byte offset) only for findings in binary data. Each finding has exactly one of the two.
+
+### 3.2 Masking
+
+| PAN length | Shown | Example |
+|---|---|---|
+| 15–19 digits | first 6 + last 4 | `411111******1111` |
+| 12–14 digits | first digit + last 4 | `3*********5904` |
+
+Track data findings show only the masked PAN, never the name, expiry, service code or discretionary data.
+
+### 3.3 Deferred output features
+
+Levels (`likely` / `possible` / `track_data`), an `evidence` field and false-positive rules will be designed together after beta, using what beta scans show. Also deferred: unique-card counts (HMAC-SHA256 with a per-scan random key, because a plain hash of a PAN can be reversed by brute force), a detailed console view, CSV and HTML reports.
+
+### 3.4 Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Scan complete, nothing found |
+| 1 | Card data found |
+| 2 | Nothing found, but the scan was incomplete (files skipped, errors) |
+| 3 | Error: bad arguments, unsupported path, report could not be created |
+
+### 3.5 Console
+
+A short summary at the end: files scanned, findings, files not scanned, report path, and whether the scan was limited (standard user). Never a full card number.
+
+---
+
+## 4. Errors and logs
+
+| Error kind | Behaviour |
+|---|---|
+| Expected per-file errors (locked, access denied as admin, file disappeared, path problems, partial read) | `not_scanned` record; scan continues. |
+| Unexpected per-file errors | `scan_error` record in the report, stack trace in the log, scan continues. |
+| Fatal errors (bad arguments, path outside `C:\`, report can't be created, disk full) | Exit code 3. |
+| Ctrl+C | Summary with status `interrupted`. |
+| Crash | Best effort summary with status `failed`. |
+
+One bad file never stops the scan. Any `not_scanned` or `scan_error` record makes the scan incomplete.
+
+Logs go to `%USERPROFILE%\cardsift\logs\cardsift-YYYYMMDD-HHMMSS.log`, one per scan. **Every log line is passed through the detector and masked before it is written**, because .NET exception messages can include input values. No temporary files are created at all.
+
+---
+
+## 5. Handling card data in memory
+
+| Rule | Detail | Status |
+|---|---|---|
+| 1. Avoid full PANs in `string`s | Strings are immutable and can't be cleared. Work on byte buffers and build only the masked form. | Guideline: a PR that puts a full PAN in a string must say so. |
+| 2. One reusable read buffer per scanning thread | A pinned 1 MB buffer, reused; only the bytes just read are scanned. Never shared between threads. | Test: data from a previous file never shows up in the next file's findings. |
+| 3. Clear buffers after use, even on errors | `finally` + `CryptographicOperations.ZeroMemory`, clearing only the used part. | Test forces a mid-file error. |
+| 4. Candidate digits in stack memory | `stackalloc` buffers, zeroed in `finally`. | |
+
+**System impact:** cardsift runs in Windows background mode by default (lower CPU, I/O and memory priority) so the computer stays usable during a full scan. `--fast` turns this off. One scanning thread at first; files are enumerated lazily and findings are streamed to the report, so memory stays flat. Files are opened with the sequential-scan hint.
+
+**Later:** keep sensitive memory out of the pagefile; disable crash dumps for the process.
+
+---
+
+## 6. Architecture
+
+```
+Cardsift.Cli        cardsift.exe: arguments, console, exit codes
+   │
+Cardsift.Scanning   Windows file walking, skip rules, buffers, background mode, report, log
+   │
+Cardsift.Detection  detection, validation, masking (no Windows APIs, no I/O)
+```
+
+- **Cardsift.Detection** is a reusable library with no Windows dependencies, so Linux support later is cheap and other programs can use it. Its public API returns only masked findings. Whether to publish it on NuGet will be decided later.
+- **Cardsift.Scanning** owns everything that touches the file system.
+- **Cardsift.Cli** is thin. A GUI in a later phase (WPF is an option) replaces only this project.
+- Each project has its own test project.
+
+### 6.1 Detector
+
+A hand-written streaming state machine, not regular expressions (regex is used only as an independent reference in tests). Reasons: it must keep state across 1 MB chunk boundaries, search several encodings in one pass, avoid allocating strings for candidates, and stay fast on multi-gigabyte files.
+
+```csharp
+using var session = detector.StartFile();
+while ((n = stream.Read(buffer)) > 0)
+    foreach (var f in session.Feed(buffer.AsSpan(0, n))) report.Write(f);
+foreach (var f in session.Complete()) report.Write(f);
+```
+
+The session keeps a small carry-over window (the longest possible match) so a number split across two chunks is found once.
+
+---
+
+## 7. Verification and workflow
+
+- AI writes the code; **the project owner reviews and approves every pull request**, after automated checks pass.
+- Flow: branch → code and tests → push → pull request (what, why, how tested, risks) → checks → owner review → **owner merges**. AI never merges and never pushes to `main`.
+- No rulesets or branch protection.
+- Tools: GitHub built-ins (Actions, CodeQL, Dependabot, dependency review, secret scanning with push protection, private vulnerability reporting, artifact attestations) and open-source test tools (xUnit, FsCheck, SharpFuzz, Stryker.NET, Coverlet, BenchmarkDotNet, .NET analyzers with warnings as errors).
+- **CI comes later in phase 1** ("first get some code, then add checks"): fast checks on every pull request (build, tests, card-data-leak test, CodeQL, dependency review) and slow checks nightly (fuzzing, mutation testing, opening an issue on failure).
+- A separate AI review of pull requests is added later in phase 1.
+
+### 7.1 Test data
+
+- Generated Luhn-valid numbers and published test card numbers may be used anywhere, including committed files.
+- **Real card data from real systems never goes into the repository.**
+
+### 7.2 Beta criteria
+
+1. All automated tests pass, including chunk boundaries, UTF-8/UTF-16 equivalence, generated cases and fuzzing.
+2. A test proves no full PAN reaches the report, console or logs.
+3. A full `C:\` scan completes on the owner's PC and one other Windows 10/11 PC; results reviewed, false positives fixed or documented.
+4. Speed measured and stated in the README.
+5. README (install, usage, known gaps) and a checksummed or signed release on GitHub.
+6. Real-world scans finish with every `scan_error` fixed or reclassified as expected.
+
+---
+
+## 8. Repository and releases
+
+- Public from the start, Apache 2.0.
+- Starts with `README.md`, `LICENSE`, `SECURITY.md`, `.gitignore`, `.editorconfig`; `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` later.
+- Third-party runtime packages are allowed; a pull request adding one says which package, why, and who maintains it. Versions are locked with `packages.lock.json`.
+- Semantic versioning: `0.1.0-beta.1` … `0.1.0` (MVP) → `0.2.0` … → `1.0.0`.
+- Releases are built only by GitHub Actions from a tag. Each release has a single self-contained `cardsift.exe` (no installer), `SHA256SUMS.txt`, a GitHub artifact attestation and release notes. Code signing (SignPath) after beta; until then Windows SmartScreen warns.
+
+---
+
+## 9. Later
+
+| Item | When |
+|---|---|
+| CI checks; separate AI review | Later in phase 1 |
+| Test data details | After code exists |
+| Levels, evidence, false-positive rules | After beta |
+| ZIP, DOCX, XLSX | After MVP |
+| EMV track 2 equivalent | v2 |
+| Other drives, network drives | Later phase |
+| Cloud-only file handling | Follow-up after phase 1 |
+| GUI | Later phase |
+| Linux | Later |
+| NuGet package for `Cardsift.Detection` | Decide later |
+| Aikido Safe Chain | Later |
+| SignPath code signing | After beta |
+| USPTO trademark check for the name | Before the first public release |
