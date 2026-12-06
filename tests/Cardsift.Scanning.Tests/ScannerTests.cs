@@ -20,7 +20,7 @@ public class ScannerTests
         }, null, cancellation);
 
     private static List<JsonElement> Records(ScanResult r) =>
-        File.ReadAllLines(r.ReportPath).Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToList();
+        File.ReadAllLines(r.ReportPath).Select(l => JsonElement.Parse(l)).ToList();
 
     private static List<JsonElement> OfType(List<JsonElement> records, string type) =>
         records.Where(r => r.GetProperty("type").GetString() == type).ToList();
