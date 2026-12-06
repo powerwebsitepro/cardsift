@@ -1,0 +1,256 @@
+using System.Diagnostics;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+
+namespace Cardsift.Scanning.Tests;
+
+public class ScannerTests
+{
+    private static ScanResult Run(TempFolder t, IReadOnlyList<string>? exclusions = null,
+        RunMode mode = RunMode.StandardUser, string? target = null, CancellationToken cancellation = default) =>
+        Scanner.Run(new ScanOptions
+        {
+            Targets = [target ?? t.Data],
+            Exclusions = exclusions ?? [],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = mode,
+        }, null, cancellation);
+
+    private static List<JsonElement> Records(ScanResult r) =>
+        File.ReadAllLines(r.ReportPath).Select(l => JsonDocument.Parse(l).RootElement.Clone()).ToList();
+
+    private static List<JsonElement> OfType(List<JsonElement> records, string type) =>
+        records.Where(r => r.GetProperty("type").GetString() == type).ToList();
+
+    [Fact]
+    public void Clean_folder_is_complete_with_exit_code_0()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "nothing to see 1234567890123");
+        ScanResult r = Run(t);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(1, r.FilesScanned);
+        List<JsonElement> records = Records(r);
+        Assert.Equal("scan", records[0].GetProperty("type").GetString());
+        Assert.Equal("standard_user", records[0].GetProperty("run_mode").GetString());
+        Assert.Equal("summary", records[^1].GetProperty("type").GetString());
+        Assert.Equal("complete", records[^1].GetProperty("status").GetString());
+        Assert.True(records[^1].GetProperty("limited_scan").GetBoolean());
+    }
+
+    [Fact]
+    public void Finds_card_data_in_text_utf16_binary_and_tracks()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", $"line one\npaid {TestCards.Visa}\n");
+        t.Write("u16.txt", $"x {TestCards.Amex}", Encoding.Unicode);
+        t.WriteBytes("blob.bin", [0, 1, 2, 3, .. Encoding.ASCII.GetBytes($" {TestCards.Mastercard} ")]);
+        t.Write(@"sub\deep\t.log", $";{TestCards.Jcb}=2512101?");
+        ScanResult r = Run(t);
+
+        Assert.Equal(1, r.ExitCode);
+        Assert.Equal(4, r.Findings);
+        List<JsonElement> findings = OfType(Records(r), "finding");
+        Assert.Equal(4, findings.Count);
+
+        JsonElement text = findings.Single(f => f.GetProperty("path").GetString()!.EndsWith("a.txt", StringComparison.Ordinal));
+        Assert.Equal("pan", text.GetProperty("kind").GetString());
+        Assert.Equal("411111******1111", text.GetProperty("masked").GetString());
+        Assert.Equal("visa", text.GetProperty("brand").GetString());
+        Assert.Equal(2, text.GetProperty("line").GetInt64());
+        Assert.False(text.TryGetProperty("offset", out _));
+        Assert.Equal("", text.GetProperty("level").GetString());
+
+        JsonElement wide = findings.Single(f => f.GetProperty("encoding").GetString() == "utf-16le");
+        Assert.Equal("378282*****0005", wide.GetProperty("masked").GetString());
+
+        JsonElement binary = findings.Single(f => f.GetProperty("path").GetString()!.EndsWith("blob.bin", StringComparison.Ordinal));
+        Assert.Equal(5, binary.GetProperty("offset").GetInt64());
+        Assert.False(binary.TryGetProperty("line", out _));
+
+        Assert.Single(findings, f => f.GetProperty("kind").GetString() == "track2");
+    }
+
+    [Fact]
+    public void No_full_card_number_in_report_or_log()
+    {
+        using var t = new TempFolder();
+        foreach (string pan in TestCards.All)
+        {
+            t.Write($"{pan}.txt", $"{pan} ;{pan}=2512101? %B{pan}^DOE/J^2512101?");
+        }
+
+        ScanResult r = Run(t);
+        Assert.Equal(12, r.Findings);
+        string everything = File.ReadAllText(r.ReportPath) + File.ReadAllText(r.LogPath);
+        foreach (string pan in TestCards.All)
+        {
+            Assert.DoesNotContain(pan, everything, StringComparison.Ordinal);
+        }
+
+        // File names that are card numbers are masked in the report too.
+        Assert.Contains("411111******1111.txt", everything, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Exclusions_are_skipped_and_recorded()
+    {
+        using var t = new TempFolder();
+        t.Write("keep.txt", TestCards.Visa);
+        t.Write(@"skip\x.txt", TestCards.Amex);
+        string skip = Path.Combine(t.Data, "skip");
+        ScanResult r = Run(t, exclusions: [skip]);
+        Assert.Equal(1, r.Findings);
+        List<JsonElement> records = Records(r);
+        string[] exclusions = [.. records[0].GetProperty("exclusions").EnumerateArray().Select(e => e.GetString()!)];
+        Assert.Contains(skip, exclusions);
+        Assert.Contains(t.Output, exclusions); // cardsift's own folder is always excluded
+    }
+
+    [Fact]
+    public void Own_output_folder_is_never_scanned()
+    {
+        using var t = new TempFolder();
+        Directory.CreateDirectory(t.Output);
+        File.WriteAllText(Path.Combine(t.Output, "planted.txt"), TestCards.Visa);
+        ScanResult r = Run(t, target: t.Root);
+        Assert.Equal(0, r.Findings);
+    }
+
+    [Fact]
+    public void Each_scan_writes_a_new_report()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "x");
+        ScanResult first = Run(t);
+        ScanResult second = Run(t);
+        Assert.NotEqual(first.ReportPath, second.ReportPath);
+        Assert.True(File.Exists(first.ReportPath));
+        Assert.EndsWith(".jsonl", first.ReportPath, StringComparison.Ordinal);
+        Assert.Equal(Path.Combine(t.Output, "reports"), Path.GetDirectoryName(first.ReportPath));
+        Assert.Equal(Path.Combine(t.Output, "logs"), Path.GetDirectoryName(first.LogPath));
+    }
+
+    [Fact]
+    public void Locked_file_is_listed_and_scan_is_incomplete()
+    {
+        using var t = new TempFolder();
+        string locked = t.Write("locked.txt", "x");
+        t.Write("ok.txt", "y");
+        ScanResult r;
+        using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            r = Run(t);
+        }
+
+        Assert.Equal(ScanStatus.Incomplete, r.Status);
+        Assert.Equal(2, r.ExitCode);
+        JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
+        Assert.Equal("locked", ns.GetProperty("reason").GetString());
+        Assert.Equal(locked, ns.GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public void Container_is_scanned_raw_and_listed_as_not_scanned()
+    {
+        using var t = new TempFolder();
+        t.WriteBytes("a.zip", [.. "PK\u0003\u0004"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]);
+        ScanResult r = Run(t);
+        Assert.Equal(1, r.Findings);
+        JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
+        Assert.Equal("container", ns.GetProperty("reason").GetString());
+        Assert.Equal(1, r.ExitCode);
+    }
+
+    [Fact]
+    public void Containers_are_counted_separately_and_dont_make_the_scan_incomplete()
+    {
+        using var t = new TempFolder();
+        t.WriteBytes("a.zip", [0x50, 0x4B, 0x03, 0x04, 1, 2, 3]);
+        t.WriteBytes("b.pdf", [.. "%PDF-1.7"u8]);
+        ScanResult r = Run(t);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(2, r.Containers);
+        Assert.Equal(0, r.NotScanned);
+        List<JsonElement> records = Records(r);
+        Assert.Equal(2, records[^1].GetProperty("containers").GetInt64());
+        Assert.Equal(0, records[^1].GetProperty("not_scanned").GetInt64());
+        Assert.Equal(2, OfType(records, "not_scanned").Count);
+    }
+
+    [Fact]
+    public void Junctions_are_not_followed()
+    {
+        using var t = new TempFolder();
+        t.Write(@"real\a.txt", TestCards.Visa);
+        string junction = Path.Combine(t.Data, "link");
+        string target = Path.Combine(t.Data, "real");
+        using (Process p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{target}\"")
+        { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!)
+        {
+            p.WaitForExit();
+            Assert.Equal(0, p.ExitCode);
+        }
+
+        ScanResult r = Run(t);
+        Assert.Equal(1, r.Findings);
+        Assert.Equal(1, r.LinksSkipped);
+        Assert.Equal(1, Records(r)[^1].GetProperty("links_skipped").GetInt64());
+    }
+
+    [Fact]
+    public void Cancelled_scan_writes_interrupted_summary()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", TestCards.Visa);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        ScanResult r = Run(t, cancellation: cts.Token);
+        Assert.Equal(ScanStatus.Interrupted, r.Status);
+        Assert.Equal(2, r.ExitCode);
+        Assert.Equal("interrupted", Records(r)[^1].GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public void Output_folder_is_readable_only_by_current_user()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "x");
+        ScanResult r = Run(t);
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        foreach (string path in new[] { r.ReportPath, r.LogPath })
+        {
+            AuthorizationRuleCollection rules = new FileInfo(path).GetAccessControl()
+                .GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier));
+            Assert.NotEmpty(rules);
+            Assert.All(rules.Cast<FileSystemAccessRule>(), rule => Assert.Equal(me.User, rule.IdentityReference));
+        }
+    }
+
+    [Fact]
+    public void Administrator_scan_is_not_limited()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "x");
+        ScanResult r = Run(t, mode: RunMode.Administrator);
+        List<JsonElement> records = Records(r);
+        Assert.Equal("administrator", records[0].GetProperty("run_mode").GetString());
+        Assert.False(records[^1].GetProperty("limited_scan").GetBoolean());
+    }
+
+    [Fact]
+    public void Single_file_target_is_scanned()
+    {
+        using var t = new TempFolder();
+        string file = t.Write("a.txt", TestCards.Visa);
+        t.Write("b.txt", TestCards.Amex);
+        ScanResult r = Run(t, target: file);
+        Assert.Equal(1, r.FilesScanned);
+        Assert.Equal(1, r.Findings);
+    }
+}

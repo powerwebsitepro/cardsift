@@ -1,0 +1,105 @@
+namespace Cardsift.Scanning;
+
+/// <summary>What to scan and how.</summary>
+public sealed class ScanOptions
+{
+    /// <summary>Folders or files to scan. Defaults to the whole of <c>C:\</c>.</summary>
+    public IReadOnlyList<string> Targets { get; init; } = [@"C:\"];
+
+    /// <summary>Folders or files to skip, as given by the user.</summary>
+    public IReadOnlyList<string> Exclusions { get; init; } = [];
+
+    /// <summary>Run in Windows background mode (low CPU, I/O and memory priority).</summary>
+    public bool BackgroundMode { get; init; } = true;
+
+    /// <summary>Folder for reports and logs. Defaults to <c>%USERPROFILE%\cardsift</c>; always excluded from the scan.</summary>
+    public string OutputRoot { get; init; } = DefaultOutputRoot;
+
+    /// <summary>Overrides the detected run mode (tests only).</summary>
+    internal RunMode? RunModeOverride { get; init; }
+
+    /// <summary><c>%USERPROFILE%\cardsift</c>.</summary>
+    public static string DefaultOutputRoot =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "cardsift");
+}
+
+/// <summary>Whether the scan runs with administrator rights.</summary>
+public enum RunMode
+{
+    /// <summary>Standard user: files the user can't read are skipped silently.</summary>
+    StandardUser,
+    /// <summary>Elevated administrator.</summary>
+    Administrator,
+}
+
+/// <summary>How a scan ended.</summary>
+public enum ScanStatus
+{
+    /// <summary>Every file was scanned.</summary>
+    Complete,
+    /// <summary>Some files were not scanned or had errors.</summary>
+    Incomplete,
+    /// <summary>Stopped by the user (Ctrl+C).</summary>
+    Interrupted,
+    /// <summary>cardsift itself failed.</summary>
+    Failed,
+}
+
+/// <summary>Counts and outcome of a scan.</summary>
+public sealed class ScanResult
+{
+    /// <summary>Report file path.</summary>
+    public required string ReportPath { get; init; }
+
+    /// <summary>Log file path.</summary>
+    public required string LogPath { get; init; }
+
+    /// <summary>Run mode of this scan.</summary>
+    public RunMode RunMode { get; init; }
+
+    /// <summary>How the scan ended.</summary>
+    public ScanStatus Status { get; set; }
+
+    /// <summary>Files read to the end.</summary>
+    public long FilesScanned { get; set; }
+
+    /// <summary>Bytes read.</summary>
+    public long BytesScanned { get; set; }
+
+    /// <summary>Findings written to the report.</summary>
+    public long Findings { get; set; }
+
+    /// <summary><c>not_scanned</c> records written.</summary>
+    public long NotScanned { get; set; }
+
+    /// <summary>
+    /// Compressed or container files (ZIP, DOCX, PDF, ...). Their raw bytes are scanned but the files inside
+    /// are not opened. They are a known gap, so they don't make the scan incomplete.
+    /// </summary>
+    public long Containers { get; set; }
+
+    /// <summary><c>scan_error</c> records written.</summary>
+    public long ScanErrors { get; set; }
+
+    /// <summary>Junctions and symbolic links not followed.</summary>
+    public long LinksSkipped { get; set; }
+
+    /// <summary>Process exit code: 0 clean, 1 found, 2 clean but incomplete, 3 error.</summary>
+    public int ExitCode => Status == ScanStatus.Failed ? ExitCodes.Error
+        : Findings > 0 ? ExitCodes.Found
+        : Status == ScanStatus.Complete ? ExitCodes.Clean
+        : ExitCodes.Incomplete;
+}
+
+/// <summary>Process exit codes.</summary>
+public static class ExitCodes
+{
+    /// <summary>Scan complete, nothing found.</summary>
+    public const int Clean = 0;
+    /// <summary>Card data found.</summary>
+    public const int Found = 1;
+    /// <summary>Nothing found, but the scan was incomplete.</summary>
+    public const int Incomplete = 2;
+    /// <summary>Error.</summary>
+    public const int Error = 3;
+}

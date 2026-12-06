@@ -1,0 +1,127 @@
+using System.Security.Cryptography;
+using Cardsift.Detection;
+
+namespace Cardsift.Scanning;
+
+internal enum FileOutcome
+{
+    Scanned,
+    NotScanned,
+    Error,
+}
+
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false);
+
+/// <summary>
+/// Scans one file at a time with one reusable, pinned read buffer and one detection session.
+/// One instance per scanning thread.
+/// </summary>
+internal sealed class FileScanner : IDisposable
+{
+    public const int BufferSize = 1 << 20;
+
+    private static readonly FileStreamOptions OpenOptions = new()
+    {
+        Mode = FileMode.Open,
+        Access = FileAccess.Read,
+        Share = FileShare.ReadWrite | FileShare.Delete, // read files other programs have open, unless locked exclusively
+        BufferSize = 0,
+        Options = FileOptions.SequentialScan,
+    };
+
+    private readonly byte[] _buffer = GC.AllocateUninitializedArray<byte>(BufferSize, pinned: true);
+    private readonly DetectionSession _session = new();
+    private readonly List<Finding> _findings = [];
+    private readonly Func<string, Stream> _open;
+
+    public FileScanner()
+        : this(static path => new FileStream(path, OpenOptions))
+    {
+    }
+
+    /// <summary>Test hook: lets tests supply a stream that fails part way.</summary>
+    internal FileScanner(Func<string, Stream> open)
+    {
+        _open = open;
+        CryptographicOperations.ZeroMemory(_buffer);
+    }
+
+    /// <summary>Exposed for tests that check the buffer is cleared after each file.</summary>
+    internal ReadOnlySpan<byte> Buffer => _buffer;
+
+    /// <summary>Scans <paramref name="path"/> and passes each finding to <paramref name="onFinding"/>.</summary>
+    public FileScanResult Scan(string path, Action<Finding> onFinding, CancellationToken cancellation)
+    {
+        Stream stream;
+        try
+        {
+            stream = _open(path);
+        }
+        catch (Exception ex)
+        {
+            return Failed(ex);
+        }
+
+        int used = 0;
+        long total = 0;
+        bool container = false;
+        try
+        {
+            _session.Reset();
+            int n;
+            while ((n = stream.Read(_buffer, 0, _buffer.Length)) > 0)
+            {
+                used = Math.Max(used, n);
+                if (total == 0)
+                {
+                    container = ContainerFormats.IsContainer(_buffer.AsSpan(0, n));
+                }
+
+                total += n;
+                _session.Feed(_buffer.AsSpan(0, n), _findings);
+                Emit(onFinding);
+                cancellation.ThrowIfCancellationRequested();
+            }
+
+            _session.Complete(_findings);
+            Emit(onFinding);
+            return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return Failed(ex) with { Bytes = total };
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, used));
+            _session.Reset();
+            _findings.Clear();
+            stream.Dispose();
+        }
+    }
+
+    private void Emit(Action<Finding> onFinding)
+    {
+        foreach (Finding f in _findings)
+        {
+            onFinding(f);
+        }
+
+        _findings.Clear();
+    }
+
+    private static FileScanResult Failed(Exception ex) =>
+        NotScannedReasonNames.Classify(ex) is { } reason
+            ? new FileScanResult(FileOutcome.NotScanned, 0, reason)
+            : new FileScanResult(FileOutcome.Error, 0, Error: ex);
+
+    public void Dispose()
+    {
+        CryptographicOperations.ZeroMemory(_buffer);
+        _session.Dispose();
+    }
+}
