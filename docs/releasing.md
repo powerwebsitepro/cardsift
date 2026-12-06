@@ -22,7 +22,7 @@ If the workflow fails, nothing is published. Fix the problem, delete the tag (`g
 
 ## Dry run
 
-Actions → Release → Run workflow runs every step except the attestation and the release, and keeps the built files as a workflow artifact for 3 days. Use it to test changes to the workflow.
+A pull request that changes `release.yml`, or Actions → Release → Run workflow, runs every step except the attestation and the release, and keeps the built files as a workflow artifact for 3 days. Use it to test changes to the workflow.
 
 ## Version numbers
 

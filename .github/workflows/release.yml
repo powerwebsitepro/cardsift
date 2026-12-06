@@ -5,7 +5,10 @@ name: Release
 on:
   push:
     tags: ["v*"]
-  # Dry run: builds, tests and checks everything but publishes nothing (no attestation, no release).
+  # Dry runs build, test and check everything but publish nothing (no attestation, no release):
+  # on pull requests that change this workflow, and when run by hand.
+  pull_request:
+    paths: [".github/workflows/release.yml"]
   workflow_dispatch:
     inputs:
       tag:
@@ -26,8 +29,8 @@ jobs:
       id-token: write      # sign the attestation
       attestations: write  # store the attestation
     env:
-      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag || 'v0.0.0-dryrun' }}
+      DRY_RUN: ${{ github.event_name != 'push' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
