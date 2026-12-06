@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <Description>Streaming detector for payment card numbers (PANs) and magnetic stripe track data. Returns only masked results.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cardsift.Detection.Tests" />
+  </ItemGroup>
+</Project>

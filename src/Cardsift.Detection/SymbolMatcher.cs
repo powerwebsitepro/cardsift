@@ -1,0 +1,342 @@
+using System.Buffers;
+using System.Security.Cryptography;
+
+namespace Cardsift.Detection;
+
+/// <summary>A match found by <see cref="SymbolMatcher"/>. Start and End are symbol indices (End exclusive).</summary>
+internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan);
+
+/// <summary>
+/// Matches card numbers and track data in a span of "symbols": one byte per character, where ASCII
+/// characters keep their value, NUL stays 0 and every other character becomes <see cref="Other"/>.
+/// The same matcher serves every encoding and the log redactor.
+/// </summary>
+/// <remarks>
+/// The matcher never looks more than <see cref="Lookahead"/> symbols past the start position, so a
+/// streaming caller that holds back the last <see cref="Lookahead"/> symbols of a chunk gets exactly the
+/// same results as a caller that sees the whole input at once.
+/// </remarks>
+internal static class SymbolMatcher
+{
+    /// <summary>Symbol used for any non-ASCII character.</summary>
+    public const byte Other = 0x80;
+
+    /// <summary>Upper bound on how far past a start position the matcher reads (including one boundary symbol).</summary>
+    public const int Lookahead = 128;
+
+    private const int Track1MaxData = 76; // 79 characters minus start sentinel, end sentinel and LRC.
+    private const int Track2MaxData = 37; // 40 characters minus start sentinel, end sentinel and LRC.
+    private const int NameMin = 2;
+    private const int NameMax = 26;
+    private const int FirstGroupMax = PanValidator.MaxLength + 1;
+    private const int LaterGroupMax = 7;
+    private const int MaxGroups = 5;
+
+    /// <summary>Symbols at which a match can start.</summary>
+    public static readonly SearchValues<byte> StartSymbols = SearchValues.Create("0123456789%;B"u8);
+
+    // Accepted digit groupings when a number is split by spaces or dashes; longest first.
+    private static readonly int[][] Layouts =
+    [
+        [4, 4, 4, 4, 3],
+        [4, 4, 4, 4],
+        [4, 6, 5],
+        [4, 6, 4],
+    ];
+
+    public static bool IsDigit(byte b) => (uint)(b - '0') <= 9;
+
+    /// <summary>Letters, digits and underscore join onto a number and make it part of a longer token.</summary>
+    public static bool IsJoining(byte b) => IsDigit(b) || (uint)((b | 0x20) - 'a') <= 'z' - 'a' || b == '_';
+
+    // Track 1 characters are 0x20–0x5F (space to underscore); ^ % ? are field separators and sentinels.
+    private static bool IsTrack1Char(byte b) => b is >= 0x20 and <= 0x5F and not (byte)'^' and not (byte)'%' and not (byte)'?';
+
+    /// <summary>Maps a UTF-16 code unit (or a byte) to a symbol.</summary>
+    public static byte ToSymbol(int unit) => unit switch
+    {
+        0 => 0,
+        < 0x80 => (byte)unit,
+        _ => Other,
+    };
+
+    /// <summary>Tries to match at <paramref name="p"/>, which must hold one of <see cref="StartSymbols"/>.</summary>
+    public static bool TryMatch(ReadOnlySpan<byte> s, int p, out SymbolMatch match)
+    {
+        match = default;
+        byte c = s[p];
+        bool leftBoundary = p == 0 || !IsJoining(s[p - 1]);
+        return c switch
+        {
+            (byte)'%' => p + 1 < s.Length && s[p + 1] == 'B' && TryTrack1(s, p, p + 2, out match),
+            (byte)';' => TryTrack2(s, p, p + 1, out match),
+            (byte)'B' => leftBoundary && TryTrack1(s, p, p + 1, out match),
+            _ => leftBoundary && IsDigit(c) && (TryTrack2(s, p, p, out match) || TryPan(s, p, out match)),
+        };
+    }
+
+    // [%]B PAN ^ NAME ^ YYMM SSS discretionary [?]   — i points at the first PAN digit.
+    private static bool TryTrack1(ReadOnlySpan<byte> s, int start, int i, out SymbolMatch match)
+    {
+        match = default;
+        Span<byte> digits = stackalloc byte[PanValidator.MaxLength];
+        try
+        {
+            int n = ReadPanDigits(s, i, digits);
+            int j = i + n;
+            if (n < PanValidator.MinLength || j >= s.Length || s[j] != '^')
+            {
+                return false;
+            }
+
+            j++;
+            int nameStart = j;
+            while (j < s.Length && IsTrack1Char(s[j]))
+            {
+                if (j - nameStart == NameMax)
+                {
+                    return false;
+                }
+
+                j++;
+            }
+
+            if (j - nameStart < NameMin || j >= s.Length || s[j] != '^')
+            {
+                return false;
+            }
+
+            j++;
+            if (!ReadExpiryAndServiceCode(s, ref j))
+            {
+                return false;
+            }
+
+            int dataStart = i - 1; // the format code 'B'
+            while (j < s.Length && j - dataStart < Track1MaxData && IsTrack1Char(s[j]))
+            {
+                j++;
+            }
+
+            if (j < s.Length && s[j] == '?')
+            {
+                j++;
+            }
+
+            if (!PanValidator.TryValidate(digits[..n], out CardBrand brand))
+            {
+                return false;
+            }
+
+            match = new SymbolMatch(start, j, FindingKind.Track1, brand, PanMasker.Mask(digits[..n]));
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(digits);
+        }
+    }
+
+    // [;] PAN = YYMM SSS discretionary [?]   — i points at the first PAN digit.
+    private static bool TryTrack2(ReadOnlySpan<byte> s, int start, int i, out SymbolMatch match)
+    {
+        match = default;
+        Span<byte> digits = stackalloc byte[PanValidator.MaxLength];
+        try
+        {
+            int n = ReadPanDigits(s, i, digits);
+            int j = i + n;
+            if (n < PanValidator.MinLength || j >= s.Length || s[j] != '=')
+            {
+                return false;
+            }
+
+            j++;
+            if (!ReadExpiryAndServiceCode(s, ref j))
+            {
+                return false;
+            }
+
+            while (j < s.Length && IsDigit(s[j]))
+            {
+                j++;
+                if (j - i > Track2MaxData)
+                {
+                    return false;
+                }
+            }
+
+            if (j < s.Length && s[j] == '?')
+            {
+                j++;
+            }
+            else if (j < s.Length && IsJoining(s[j]))
+            {
+                return false;
+            }
+
+            if (!PanValidator.TryValidate(digits[..n], out CardBrand brand))
+            {
+                return false;
+            }
+
+            match = new SymbolMatch(start, j, FindingKind.Track2, brand, PanMasker.Mask(digits[..n]));
+            return true;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(digits);
+        }
+    }
+
+    /// <summary>Reads up to 19 digits; returns 20 when the run is longer (never a valid PAN).</summary>
+    private static int ReadPanDigits(ReadOnlySpan<byte> s, int i, Span<byte> digits)
+    {
+        int n = 0;
+        while (i + n < s.Length && IsDigit(s[i + n]))
+        {
+            if (n == PanValidator.MaxLength)
+            {
+                return n + 1;
+            }
+
+            digits[n] = (byte)(s[i + n] - '0');
+            n++;
+        }
+
+        return n;
+    }
+
+    // YYMM (month 01–12) followed by a 3-digit service code whose first digit is 1, 2, 5, 6, 7 or 9.
+    private static bool ReadExpiryAndServiceCode(ReadOnlySpan<byte> s, ref int j)
+    {
+        if (j + 7 > s.Length)
+        {
+            return false;
+        }
+
+        for (int k = 0; k < 7; k++)
+        {
+            if (!IsDigit(s[j + k]))
+            {
+                return false;
+            }
+        }
+
+        int month = ((s[j + 2] - '0') * 10) + (s[j + 3] - '0');
+        byte service = s[j + 4];
+        if (month is < 1 or > 12 || service is not ((byte)'1' or (byte)'2' or (byte)'5' or (byte)'6' or (byte)'7' or (byte)'9'))
+        {
+            return false;
+        }
+
+        j += 7;
+        return true;
+    }
+
+    private static bool TryPan(ReadOnlySpan<byte> s, int p, out SymbolMatch match)
+    {
+        match = default;
+        Span<byte> digits = stackalloc byte[PanValidator.MaxLength];
+        Span<int> lengths = stackalloc int[MaxGroups];
+        Span<int> ends = stackalloc int[MaxGroups];
+        try
+        {
+            int groups = 0;
+            int stored = 0;
+            byte separator = 0;
+            int j = p;
+            while (groups < MaxGroups)
+            {
+                int groupStart = j;
+                int cap = groups == 0 ? FirstGroupMax : LaterGroupMax;
+                while (j < s.Length && IsDigit(s[j]) && j - groupStart < cap)
+                {
+                    if (stored < PanValidator.MaxLength)
+                    {
+                        digits[stored++] = (byte)(s[j] - '0');
+                    }
+
+                    j++;
+                }
+
+                lengths[groups] = j - groupStart;
+                ends[groups] = j;
+                groups++;
+
+                if (j - groupStart == cap)
+                {
+                    break; // too long for any layout; also stops a long run in the first group
+                }
+
+                bool more = j + 1 < s.Length
+                    && (s[j] == ' ' || s[j] == '-')
+                    && (separator == 0 || s[j] == separator)
+                    && IsDigit(s[j + 1]);
+                if (!more)
+                {
+                    break;
+                }
+
+                separator = s[j];
+                j++;
+            }
+
+            // One unbroken run of 12–19 digits.
+            if (lengths[0] >= PanValidator.MinLength)
+            {
+                return lengths[0] <= PanValidator.MaxLength
+                    && RightBoundary(s, ends[0])
+                    && Accept(p, ends[0], digits[..lengths[0]], out match);
+            }
+
+            // Digits split into groups by one kind of separator.
+            foreach (int[] layout in Layouts)
+            {
+                if (groups < layout.Length)
+                {
+                    continue;
+                }
+
+                int total = 0;
+                bool fits = true;
+                for (int g = 0; g < layout.Length; g++)
+                {
+                    if (lengths[g] != layout[g])
+                    {
+                        fits = false;
+                        break;
+                    }
+
+                    total += layout[g];
+                }
+
+                int end = ends[layout.Length - 1];
+                if (fits && RightBoundary(s, end) && Accept(p, end, digits[..total], out match))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(digits);
+        }
+    }
+
+    private static bool RightBoundary(ReadOnlySpan<byte> s, int end) => end >= s.Length || !IsJoining(s[end]);
+
+    private static bool Accept(int start, int end, ReadOnlySpan<byte> digits, out SymbolMatch match)
+    {
+        if (PanValidator.TryValidate(digits, out CardBrand brand))
+        {
+            match = new SymbolMatch(start, end, FindingKind.Pan, brand, PanMasker.Mask(digits));
+            return true;
+        }
+
+        match = default;
+        return false;
+    }
+}
