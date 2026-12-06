@@ -1,8 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Cardsift.Cli/Cardsift.Cli.csproj" />
     <Project Path="src/Cardsift.Detection/Cardsift.Detection.csproj" />
+    <Project Path="src/Cardsift.Scanning/Cardsift.Scanning.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Cardsift.Cli.Tests/Cardsift.Cli.Tests.csproj" />
     <Project Path="tests/Cardsift.Detection.Tests/Cardsift.Detection.Tests.csproj" />
+    <Project Path="tests/Cardsift.Scanning.Tests/Cardsift.Scanning.Tests.csproj" />
   </Folder>
 </Solution>

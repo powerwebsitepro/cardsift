@@ -1,0 +1,187 @@
+using System.Reflection;
+using Cardsift.Detection;
+
+namespace Cardsift.Scanning;
+
+/// <summary>Receives progress while a scan runs.</summary>
+public interface IScanProgress
+{
+    /// <summary>Called before each file is read. The path is already redacted.</summary>
+    void CurrentFile(string redactedPath);
+}
+
+/// <summary>Thrown when the scan can't start, for example when the report can't be created.</summary>
+public sealed class ScanSetupException : Exception
+{
+    /// <summary>Creates the exception.</summary>
+    public ScanSetupException(string message, Exception? inner = null)
+        : base(message, inner)
+    {
+    }
+
+    /// <summary>Creates the exception.</summary>
+    public ScanSetupException()
+    {
+    }
+
+    /// <summary>Creates the exception.</summary>
+    public ScanSetupException(string message)
+        : base(message)
+    {
+    }
+}
+
+/// <summary>Runs a scan: walks files, scans them, writes the report and log.</summary>
+public static class Scanner
+{
+    /// <summary>cardsift version, for example <c>0.1.0-beta.1</c>.</summary>
+    public static string Version { get; } =
+        (typeof(Scanner).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0")
+            .Split('+')[0];
+
+    /// <summary>
+    /// Runs the scan. Per-file problems never stop the scan; they are recorded in the report.
+    /// Throws <see cref="ScanSetupException"/> when the report or log can't be created.
+    /// </summary>
+    public static ScanResult Run(ScanOptions options, IScanProgress? progress, CancellationToken cancellation)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        DateTimeOffset started = DateTimeOffset.Now;
+        RunMode runMode = options.RunModeOverride ?? NativeMethods.CurrentRunMode();
+
+        string outputRoot = PathRules.Normalize(options.OutputRoot);
+        string[] targets = [.. options.Targets.Select(PathRules.Normalize)];
+        string[] exclusions = [.. options.Exclusions.Select(PathRules.Normalize).Append(outputRoot).Distinct(StringComparer.OrdinalIgnoreCase)];
+
+        FileStream reportStream;
+        FileStream logStream;
+        try
+        {
+            (reportStream, logStream) = OutputFiles.Create(outputRoot, started);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            throw new ScanSetupException($"Can't create the report in {Redactor.Redact(outputRoot)}: {Redactor.Redact(ex.Message)}", ex);
+        }
+
+        var result = new ScanResult { ReportPath = reportStream.Name, LogPath = logStream.Name, RunMode = runMode };
+        using var report = new ReportWriter(reportStream);
+        using var log = new ScanLog(logStream, Path.GetFileName(logStream.Name));
+        using var fileScanner = new FileScanner();
+
+        try
+        {
+            bool background = options.BackgroundMode && NativeMethods.EnterBackgroundMode();
+            log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}");
+            report.WriteScan(Version, started, runMode, targets, exclusions, background);
+
+            foreach (WalkItem item in FileWalker.Walk(targets, exclusions))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                switch (item.Kind)
+                {
+                    case WalkItemKind.LinkSkipped:
+                        result.LinksSkipped++;
+                        break;
+                    case WalkItemKind.NotScanned:
+                        RecordNotScanned(item.Path, item.Reason, runMode, report, result);
+                        break;
+                    case WalkItemKind.Error:
+                        RecordError(item.Path, item.Error!, report, log, result);
+                        break;
+                    default:
+                        ScanFile(item.Path, fileScanner, report, log, result, runMode, progress, cancellation);
+                        break;
+                }
+            }
+
+            result.Status = result.NotScanned + result.ScanErrors == 0 ? ScanStatus.Complete : ScanStatus.Incomplete;
+        }
+        catch (OperationCanceledException)
+        {
+            result.Status = ScanStatus.Interrupted;
+            log.Write("Scan interrupted by the user.");
+        }
+#pragma warning disable CA1031 // a crash must still try to leave a summary
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            result.Status = ScanStatus.Failed;
+            TryLog(log, $"Scan failed: {ex}");
+        }
+
+        try
+        {
+            report.WriteSummary(DateTimeOffset.Now, result);
+            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}");
+        }
+        catch (IOException ex)
+        {
+            result.Status = ScanStatus.Failed;
+            TryLog(log, $"Couldn't write the summary: {ex}");
+        }
+
+        return result;
+    }
+
+    private static void ScanFile(string path, FileScanner scanner, ReportWriter report, ScanLog log, ScanResult result,
+        RunMode runMode, IScanProgress? progress, CancellationToken cancellation)
+    {
+        progress?.CurrentFile(Redactor.Redact(path));
+        FileScanResult outcome = scanner.Scan(path, f =>
+        {
+            report.WriteFinding(path, f);
+            result.Findings++;
+        }, cancellation);
+
+        result.BytesScanned += outcome.Bytes;
+        switch (outcome.Outcome)
+        {
+            case FileOutcome.Scanned:
+                result.FilesScanned++;
+                if (outcome.IsContainer)
+                {
+                    RecordNotScanned(path, NotScannedReason.Container, runMode, report, result);
+                }
+
+                break;
+            case FileOutcome.NotScanned:
+                RecordNotScanned(path, outcome.Reason, runMode, report, result);
+                break;
+            default:
+                RecordError(path, outcome.Error!, report, log, result);
+                break;
+        }
+    }
+
+    private static void RecordNotScanned(string path, NotScannedReason reason, RunMode runMode, ReportWriter report, ScanResult result)
+    {
+        // A standard-user scan skips files the user can't read without recording them (limited scan).
+        if (reason == NotScannedReason.AccessDenied && runMode == RunMode.StandardUser)
+        {
+            return;
+        }
+
+        report.WriteNotScanned(path, reason);
+        result.NotScanned++;
+    }
+
+    private static void RecordError(string path, Exception error, ReportWriter report, ScanLog log, ScanResult result)
+    {
+        log.Write($"Unexpected error scanning {path}: {error}");
+        report.WriteScanError(path, error, log.FileName);
+        result.ScanErrors++;
+    }
+
+    private static void TryLog(ScanLog log, string message)
+    {
+        try
+        {
+            log.Write(message);
+        }
+        catch (IOException)
+        {
+            // best effort
+        }
+    }
+}

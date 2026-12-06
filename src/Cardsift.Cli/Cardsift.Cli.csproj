@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>cardsift</AssemblyName>
+    <RootNamespace>Cardsift.Cli</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Description>cardsift command-line scanner.</Description>
+  </PropertyGroup>
+  <!-- Release builds: dotnet publish src/Cardsift.Cli -c Release -r win-x64 -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Cardsift.Scanning\Cardsift.Scanning.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cardsift.Cli.Tests" />
+  </ItemGroup>
+</Project>
