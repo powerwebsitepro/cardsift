@@ -43,10 +43,12 @@ A candidate PAN must pass all of these checks:
 **Track 2:** `;` + PAN + `=` + YYMM expiry + 3-digit service code + discretionary data + `?`.
 Sentinels are optional. The PAN inside track data must pass the same checks as a plain PAN.
 
+Two extra checks on track data reduce false positives: the expiry month must be 01–12, and the first digit of the service code must be 1, 2, 5, 6, 7 or 9 (the values the card standards allow). Real cards always pass both. Options considered: checking only the layout — rejected because more random digit strings would be reported as track data.
+
 ### 2.2 Known gaps (documented in the README)
 
 - **PANs embedded in longer digit runs**, for example fixed-width batch records. These are skipped in v1 because without the record layout almost every long digit run contains a Luhn-valid substring. A later version may detect fixed-width record structure.
-- **Containers and compressed files** (ZIP, DOCX, XLSX, PDF streams and so on) are read as raw bytes, which finds nothing inside compressed content. They are listed in the report as `not_scanned` with reason `container`.
+- **Containers and compressed files** (ZIP, DOCX, XLSX, PDF streams and so on) are read as raw bytes, which finds nothing inside compressed content. They are listed in the report as `not_scanned` with reason `container` and counted separately (`containers` in the summary). Because this is a known gap and almost every PC has such files, **they do not make the scan incomplete** and don't change the exit code. Options considered: counting them as not scanned (exit code 2 on almost every real scan) — rejected so that exit code 2 points to a problem the user can act on.
 - **Cloud-only placeholder files** are never downloaded (see 2.4).
 - **Other encodings** (UTF-32, EBCDIC, code pages that are not ASCII-compatible) are not decoded.
 
@@ -103,7 +105,7 @@ Record types:
 | `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding` |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
-| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts |
+| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings, not scanned, containers, scan errors, links skipped), whether the scan was limited |
 
 A missing `summary` line means the scan was interrupted or crashed.
 
@@ -128,7 +130,7 @@ Levels (`likely` / `possible` / `track_data`), an `evidence` field and false-pos
 |---|---|
 | 0 | Scan complete, nothing found |
 | 1 | Card data found |
-| 2 | Nothing found, but the scan was incomplete (files skipped, errors) |
+| 2 | Nothing found, but the scan was incomplete (locked or unreadable files, errors). Container files don't count. |
 | 3 | Error: bad arguments, unsupported path, report could not be created |
 
 ### 3.5 Console
@@ -147,7 +149,7 @@ A short summary at the end: files scanned, findings, files not scanned, report p
 | Ctrl+C | Summary with status `interrupted`. |
 | Crash | Best effort summary with status `failed`. |
 
-One bad file never stops the scan. Any `not_scanned` or `scan_error` record makes the scan incomplete.
+One bad file never stops the scan. Any `not_scanned` record (except containers) or `scan_error` record makes the scan incomplete.
 
 Logs go to `%USERPROFILE%\cardsift\logs\cardsift-YYYYMMDD-HHMMSS.log`, one per scan. **Every log line is passed through the detector and masked before it is written**, because .NET exception messages can include input values. No temporary files are created at all.
 
@@ -249,4 +251,5 @@ The session keeps a small carry-over window (the longest possible match) so a nu
 | NuGet package for `Cardsift.Detection` | Decide later |
 | Aikido Safe Chain | Later |
 | SignPath code signing | After beta |
+| Smaller `cardsift.exe` (trimming; ~73 MB today because the .NET runtime is included) | After beta |
 | USPTO trademark check for the name | Before the first public release |
