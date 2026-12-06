@@ -49,7 +49,9 @@ public class CliTests
         Assert.Contains("Usage: cardsift", output.ToString(), StringComparison.Ordinal);
         output = new StringWriter();
         Assert.Equal(0, App.Run(["--version"], output, new StringWriter(), CancellationToken.None));
-        Assert.StartsWith("cardsift 0.1.0", output.ToString(), StringComparison.Ordinal);
+        // The release workflow builds with the version from the tag, so don't hard-code it here.
+        Assert.Equal($"cardsift {Scanner.Version}", output.ToString().Trim());
+        Assert.Matches(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$", Scanner.Version);
     }
 
     [Fact]
