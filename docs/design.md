@@ -43,6 +43,8 @@ A candidate PAN must pass all of these checks:
 **Track 2:** `;` + PAN + `=` + YYMM expiry + 3-digit service code + discretionary data + `?`.
 Sentinels are optional. The PAN inside track data must pass the same checks as a plain PAN.
 
+Two extra checks on track data reduce false positives: the expiry month must be 01–12, and the first digit of the service code must be 1, 2, 5, 6, 7 or 9 (the values the card standards allow). Real cards always pass both. Options considered: checking only the layout — rejected because more random digit strings would be reported as track data.
+
 ### 2.2 Known gaps (documented in the README)
 
 - **PANs embedded in longer digit runs**, for example fixed-width batch records. These are skipped in v1 because without the record layout almost every long digit run contains a Luhn-valid substring. A later version may detect fixed-width record structure.
