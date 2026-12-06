@@ -251,4 +251,5 @@ The session keeps a small carry-over window (the longest possible match) so a nu
 | NuGet package for `Cardsift.Detection` | Decide later |
 | Aikido Safe Chain | Later |
 | SignPath code signing | After beta |
+| Smaller `cardsift.exe` (trimming; ~73 MB today because the .NET runtime is included) | After beta |
 | USPTO trademark check for the name | Before the first public release |
