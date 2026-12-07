@@ -67,7 +67,7 @@ public static class Scanner
         var result = new ScanResult { ReportPath = reportStream.Name, LogPath = logStream.Name, RunMode = runMode };
         using var report = new ReportWriter(reportStream);
         using var log = new ScanLog(logStream, Path.GetFileName(logStream.Name));
-        using var fileScanner = new FileScanner();
+        using var fileScanner = options.OpenFileOverride is { } open ? new FileScanner(open) : new FileScanner();
 
         try
         {
@@ -95,7 +95,9 @@ public static class Scanner
                 }
             }
 
-            result.Status = result.NotScanned + result.ScanErrors == 0 ? ScanStatus.Complete : ScanStatus.Incomplete;
+            // Files skipped for an expected reason (locked, access denied, ...) are listed as not_scanned but
+            // don't make the scan incomplete; only unexpected errors do.
+            result.Status = result.ScanErrors == 0 ? ScanStatus.Complete : ScanStatus.Incomplete;
         }
         catch (OperationCanceledException)
         {

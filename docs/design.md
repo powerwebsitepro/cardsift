@@ -130,7 +130,7 @@ Levels (`likely` / `possible` / `track_data`), an `evidence` field and false-pos
 |---|---|
 | 0 | Scan complete, nothing found |
 | 1 | Card data found |
-| 2 | Nothing found, but the scan was incomplete (locked or unreadable files, errors). Container files don't count. |
+| 2 | Nothing found, but the scan was incomplete: unexpected errors (`scan_error`), or stopped with Ctrl+C. Skipped files (`not_scanned`) don't count. |
 | 3 | Error: bad arguments, unsupported path, report could not be created |
 
 ### 3.5 Console
@@ -149,7 +149,9 @@ A short summary at the end: files scanned, findings, files not scanned, report p
 | Ctrl+C | Summary with status `interrupted`. |
 | Crash | Best effort summary with status `failed`. |
 
-One bad file never stops the scan. Any `not_scanned` record (except containers) or `scan_error` record makes the scan incomplete.
+One bad file never stops the scan. Only `scan_error` records make the scan incomplete. Files and folders skipped for an expected reason (`not_scanned`: locked, access denied, disappeared, cloud-only, path or read problems, containers) are listed and counted but don't.
+
+Why: Windows always keeps some files locked (`pagefile.sys`, `hiberfil.sys`, registry files), and an administrator still can't open everything, so on a real full scan "any skipped file makes it incomplete" meant exit code 2 every time. Exit code 2 now points to something to fix (an unexpected error, see beta criterion 6). Considered: an exclusion list of known system files — rejected because it only covers the files we know about.
 
 Logs go to `%USERPROFILE%\cardsift\logs\cardsift-YYYYMMDD-HHMMSS.log`, one per scan. **Every log line is passed through the detector and masked before it is written**, because .NET exception messages can include input values. No temporary files are created at all.
 

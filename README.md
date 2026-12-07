@@ -27,8 +27,10 @@ Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are s
 |---|---|
 | 0 | Nothing found |
 | 1 | Card data found |
-| 2 | Nothing found, but some files couldn't be scanned |
+| 2 | Nothing found, but some files had unexpected errors, or the scan was stopped early |
 | 3 | Error |
+
+Files that are locked (such as `pagefile.sys` and the registry files), that your account can't read, or that disappear during the scan are skipped. They're listed in the report as `not_scanned` and don't change the exit code.
 
 ## Speed
 
