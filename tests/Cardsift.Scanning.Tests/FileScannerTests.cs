@@ -65,6 +65,60 @@ public class FileScannerTests
         Assert.Equal(NotScannedReason.Disappeared, r.Reason);
     }
 
+    [Fact]
+    public void Bytes_are_counted_across_buffers()
+    {
+        using var t = new TempFolder();
+        string path = t.WriteBytes("big.bin", new byte[FileScanner.BufferSize + 123]);
+        using var scanner = new FileScanner();
+        FileScanResult r = scanner.Scan(path, _ => { }, CancellationToken.None);
+        Assert.Equal(FileScanner.BufferSize + 123, r.Bytes);
+    }
+
+    [Fact]
+    public void Empty_file_is_scanned_and_is_not_a_container()
+    {
+        using var t = new TempFolder();
+        string path = t.WriteBytes("empty.zip", []);
+        using var scanner = new FileScanner();
+        FileScanResult r = scanner.Scan(path, _ => { }, CancellationToken.None);
+        Assert.Equal(FileOutcome.Scanned, r.Outcome);
+        Assert.False(r.IsContainer);
+        Assert.Equal(0, r.Bytes);
+    }
+
+    [Fact]
+    public void Cancelling_reports_what_was_found_so_far_then_stops()
+    {
+        using var t = new TempFolder();
+        var big = new byte[FileScanner.BufferSize * 2];
+        big.AsSpan().Fill((byte)'.');
+        Encoding.ASCII.GetBytes(TestCards.Visa).CopyTo(big, 100);
+        string path = t.WriteBytes("big.txt", big);
+        using var cancel = new CancellationTokenSource();
+        cancel.Cancel();
+        using var scanner = new FileScanner();
+        var findings = new List<Finding>();
+        Assert.Throws<OperationCanceledException>(() => scanner.Scan(path, findings.Add, cancel.Token));
+        Assert.Single(findings);
+        Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0);
+    }
+
+    [Fact]
+    public void File_open_for_delete_by_another_program_is_still_read()
+    {
+        // Some programs open files with delete access (for example to remove them when closed).
+        using var t = new TempFolder();
+        string path = t.Write("open.txt", TestCards.Visa);
+        using var other = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
+            4096, FileOptions.DeleteOnClose);
+        using var scanner = new FileScanner();
+        var findings = new List<Finding>();
+        FileScanResult r = scanner.Scan(path, findings.Add, CancellationToken.None);
+        Assert.Equal(FileOutcome.Scanned, r.Outcome);
+        Assert.Single(findings);
+    }
+
     private sealed class FailingStream(byte[] first) : Stream
     {
         private bool _served;
