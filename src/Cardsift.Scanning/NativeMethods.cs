@@ -122,6 +122,51 @@ internal static partial class NativeMethods
         CloseHandle(token);
     }
 
+    // ---- Reparse points (see FileWalker) ----
+
+    /// <summary>App execution alias, such as the <c>.exe</c> files in <c>%LOCALAPPDATA%\Microsoft\WindowsApps</c>.</summary>
+    public const uint ReparseTagAppExecLink = 0x8000001B;
+
+    private const uint FileReadAttributes = 0x0080;
+    private const uint FileFlagOpenReparsePoint = 0x00200000;
+    private const int FileAttributeTagInfoClass = 9;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileAttributeTagInfo
+    {
+        public uint FileAttributes;
+        public uint ReparseTag;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetFileInformationByHandleEx(
+        Microsoft.Win32.SafeHandles.SafeFileHandle file, int infoClass, out FileAttributeTagInfo info, uint size);
+
+    /// <summary>
+    /// The reparse tag of a file or folder (0 when it isn't a reparse point), or <see langword="null"/> when it
+    /// can't be read. Opens the reparse point itself, not its target, and reads attributes only.
+    /// </summary>
+    public static uint? ReparseTag(string path)
+    {
+        using Microsoft.Win32.SafeHandles.SafeFileHandle handle = CreateFile(
+            BackupRights.ToExtendedPath(path),
+            FileReadAttributes,
+            (uint)(FileShare.ReadWrite | FileShare.Delete),
+            IntPtr.Zero,
+            3, // OPEN_EXISTING
+            FileFlagOpenReparsePoint | FileFlagBackupSemantics,
+            IntPtr.Zero);
+        if (handle.IsInvalid)
+        {
+            return null;
+        }
+
+        return GetFileInformationByHandleEx(handle, FileAttributeTagInfoClass, out FileAttributeTagInfo info, (uint)Marshal.SizeOf<FileAttributeTagInfo>())
+            ? info.ReparseTag
+            : null;
+    }
+
     /// <summary>Opens an existing file for reading with backup semantics; check <c>IsInvalid</c> and the last error.</summary>
     public static Microsoft.Win32.SafeHandles.SafeFileHandle OpenForBackupRead(string path) =>
         CreateFile(

@@ -162,8 +162,9 @@ internal static class FileWalker
         return new WalkItem(WalkItemKind.File, path, Length: length);
     }
 
-    // Junctions and symbolic links have a link target. Other reparse points (OneDrive folders,
-    // deduplicated files) do not, and are scanned normally.
+    // Junctions and symbolic links have a link target. App execution aliases (the .exe files in
+    // %LOCALAPPDATA%\Microsoft\WindowsApps) are links to installed apps that can't be opened as files.
+    // Other reparse points (OneDrive folders, deduplicated files) are scanned normally.
     private static bool IsLink(Entry entry)
     {
         if ((entry.Attributes & FileAttributes.ReparsePoint) == 0)
@@ -174,7 +175,7 @@ internal static class FileWalker
         try
         {
             FileSystemInfo info = entry.IsDirectory ? new DirectoryInfo(entry.Path) : new FileInfo(entry.Path);
-            return info.LinkTarget is not null;
+            return info.LinkTarget is not null || NativeMethods.ReparseTag(entry.Path) == NativeMethods.ReparseTagAppExecLink;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
