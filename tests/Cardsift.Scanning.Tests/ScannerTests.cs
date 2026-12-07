@@ -244,6 +244,101 @@ public class ScannerTests
     }
 
     [Fact]
+    public void File_name_with_invalid_utf16_does_not_break_the_report()
+    {
+        // Windows allows unpaired surrogates in file names; the report replaces them with U+FFFD.
+        using var t = new TempFolder();
+        t.Write("bad\uD800name.txt", TestCards.Visa);
+        t.Write("good.txt", TestCards.Amex);
+        ScanResult r = Run(t);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(2, r.Findings);
+        List<JsonElement> findings = OfType(Records(r), "finding");
+        Assert.Contains(findings, f => f.GetProperty("path").GetString()!.EndsWith("bad�name.txt", StringComparison.Ordinal));
+    }
+
+    private static void DenyRead(string path)
+    {
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        var info = new FileInfo(path);
+        FileSecurity security = info.GetAccessControl();
+        security.AddAccessRule(new FileSystemAccessRule(me.User!, FileSystemRights.ReadData, AccessControlType.Deny));
+        info.SetAccessControl(security);
+    }
+
+    private static void AllowRead(string path)
+    {
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        var info = new FileInfo(path);
+        FileSecurity security = info.GetAccessControl();
+        security.RemoveAccessRule(new FileSystemAccessRule(me.User!, FileSystemRights.ReadData, AccessControlType.Deny));
+        info.SetAccessControl(security);
+    }
+
+    [Fact]
+    public void Access_denied_is_silent_for_standard_user()
+    {
+        using var t = new TempFolder();
+        string denied = t.Write("denied.txt", TestCards.Visa);
+        DenyRead(denied);
+        try
+        {
+            ScanResult r = Run(t, mode: RunMode.StandardUser);
+            Assert.Equal(ScanStatus.Complete, r.Status);
+            Assert.Equal(0, r.ExitCode);
+            Assert.Empty(OfType(Records(r), "not_scanned"));
+        }
+        finally
+        {
+            AllowRead(denied);
+        }
+    }
+
+    [Fact]
+    public void Access_denied_is_listed_for_administrator()
+    {
+        using var t = new TempFolder();
+        string denied = t.Write("denied.txt", TestCards.Visa);
+        DenyRead(denied);
+        try
+        {
+            ScanResult r = Run(t, mode: RunMode.Administrator);
+            Assert.Equal(ScanStatus.Incomplete, r.Status);
+            Assert.Equal(2, r.ExitCode);
+            JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
+            Assert.Equal("access_denied", ns.GetProperty("reason").GetString());
+        }
+        finally
+        {
+            AllowRead(denied);
+        }
+    }
+
+    [Fact]
+    public void Cloud_only_placeholder_is_not_opened()
+    {
+        // The Offline attribute is one of the markers cloud providers set on files that aren't downloaded.
+        using var t = new TempFolder();
+        string placeholder = t.Write("cloud.txt", TestCards.Visa);
+        File.SetAttributes(placeholder, FileAttributes.Offline);
+        ScanResult r = Run(t);
+        Assert.Equal(0, r.Findings);
+        JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
+        Assert.Equal("cloud_only", ns.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public void A_single_file_can_be_excluded()
+    {
+        using var t = new TempFolder();
+        string skip = t.Write("skip.txt", TestCards.Visa);
+        t.Write("keep.txt", TestCards.Amex);
+        ScanResult r = Run(t, exclusions: [skip]);
+        Assert.Equal(1, r.Findings);
+        Assert.Equal(1, r.FilesScanned);
+    }
+
+    [Fact]
     public void Single_file_target_is_scanned()
     {
         using var t = new TempFolder();
