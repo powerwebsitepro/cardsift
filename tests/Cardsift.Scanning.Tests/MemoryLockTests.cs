@@ -21,14 +21,10 @@ public class MemoryLockTests
     [Fact]
     public void Several_scanners_can_lock_their_buffers_at_once()
     {
-        var scanners = Enumerable.Range(0, 4).Select(_ => new FileScanner()).ToList();
-        try
-        {
-            Assert.All(scanners, s => Assert.True(s.LockedInMemory));
-        }
-        finally
-        {
-            scanners.ForEach(s => s.Dispose());
-        }
+        using var first = new FileScanner();
+        using var second = new FileScanner();
+        using var third = new FileScanner();
+        using var fourth = new FileScanner();
+        Assert.All(new[] { first, second, third, fourth }, s => Assert.True(s.LockedInMemory));
     }
 }
