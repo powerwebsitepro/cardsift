@@ -70,6 +70,8 @@ public class CliTests
             Assert.Equal(1, code);
             Assert.Contains("Card data found:  1", text, StringComparison.Ordinal);
             Assert.Contains("Limited scan", text, StringComparison.Ordinal);
+            Assert.Contains("Scan started:", text, StringComparison.Ordinal);
+            Assert.Matches(@"Finished: +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(took \d+ s\)", text);
             Assert.DoesNotContain(Visa, text, StringComparison.Ordinal);
         }
         finally

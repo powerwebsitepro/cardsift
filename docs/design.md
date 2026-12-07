@@ -136,7 +136,9 @@ Levels (`likely` / `possible` / `track_data`), an `evidence` field and false-pos
 
 ### 3.5 Console
 
-A short summary at the end: files scanned, findings, files not scanned, report path, and whether the scan was limited (standard user). Never a full card number.
+The start time when the scan begins. While it runs, one line shows the percentage done, the estimated time left and the file being scanned, for example `42% done, about 1 h 5 min left | C:\Users\...`. A short summary at the end: start and finish time and how long the scan took, files scanned, findings, files skipped, report path, and whether the scan was limited (standard user). Never a full card number.
+
+**Time left:** a second thread at below-normal priority walks the same targets and exclusions, listing folders only (no file is read), and adds up the size of the files the scan will read. Listing is much faster than reading, so the total is usually known early; until then the line says "estimating time left". Progress is the listed size of the files handled so far (scanned or skipped), and the time left assumes the average speed so far continues. No estimate is shown in the first 30 seconds, and the percentage stops at 99% because files can grow or appear after they were counted. Considered: the drive's used space as the total — rejected because it includes excluded, cloud-only and unreadable files, and doesn't work for folder targets.
 
 ---
 
