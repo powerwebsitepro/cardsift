@@ -19,6 +19,28 @@ cardsift --exclude C:\Temp    # skip a folder (repeatable)
 cardsift --fast               # don't run in low-priority background mode
 ```
 
+While it runs, one line shows how far along the scan is, the estimated time left and the file being read. The estimate appears once cardsift has listed all the folders (it never reads a file to do that) and the scan has run for 30 seconds. Ctrl+C stops the scan and still writes the summary.
+
+```text
+cardsift 0.1.0-beta.1
+Scan started:     2026-12-06 21:40:12
+42% done, about 1 h 5 min left | C:\Users\pat\Documents\exports\orders.csv
+```
+
+At the end (the numbers are only an example):
+
+```text
+Scan complete.
+  Started:          2026-12-06 21:40:12
+  Finished:         2026-12-06 23:02:47 (took 1 h 22 min)
+  Files scanned:    412,907 (183.4 GB)
+  Card data found:  3
+  Skipped:          57 (locked, access denied, ...: listed in the report)
+  Containers:       9,214 (ZIP, DOCX, PDF, ...: files inside not opened)
+  Errors:           0
+  Report:           C:\Users\pat\cardsift\reports\cardsift-20261206-214012.jsonl
+```
+
 Run it as administrator to scan files your account can't normally read. As administrator, cardsift uses Windows backup rights (read only, the way backup programs work), so even files whose permissions shut out administrators are scanned. Without administrator rights it runs a limited scan and skips those files.
 
 Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`.
