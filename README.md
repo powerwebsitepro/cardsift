@@ -35,7 +35,9 @@ Scan complete.
   Started:          2026-12-06 21:40:12
   Finished:         2026-12-06 23:02:47 (took 1 h 22 min)
   Files scanned:    412,907 (183.4 GB)
-  Card data found:  3
+  Card data found:  3 in 2 files
+    C:\Users\pat\Documents\exports\orders.csv: 2 (first: 411111******1111, line 14)
+    C:\Users\pat\Downloads\old-backup.bin: 1 (first: 378282*****0005, offset 5,120)
   Skipped:          57 (locked, access denied, ...: listed in the report)
   Containers:       9,214 (ZIP, DOCX, PDF, ...: files inside not opened)
   Errors:           0
@@ -44,7 +46,7 @@ Scan complete.
 
 Run it as administrator to scan files your account can't normally read. As administrator, cardsift uses Windows backup rights (read only, the way backup programs work), so even files whose permissions shut out administrators are scanned. Without administrator rights it runs a limited scan and skips those files.
 
-Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`.
+Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`. Each finding in the report includes the masked number, the file's path, last-modified time, size and owner. Times are local time with the UTC offset, for example `2026-12-06T21:40:12-05:00`.
 
 | Exit code | Meaning |
 |---|---|
@@ -82,7 +84,8 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 ## Known gaps
 
 - Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
-- ZIP, DOCX, XLSX and other compressed or container files aren't opened. They're listed in the report as not scanned.
+- ZIP, DOCX, XLSX, CAB and other compressed or container files aren't opened. They're listed in the report as not scanned.
+- Image files (JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, HEIC, AVIF) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the report's summary (`images_skipped`).
 - Cloud-only files (OneDrive, Dropbox placeholders) aren't downloaded or scanned.
 - Only drive `C:\` is supported.
 - Reading a file can update its "last accessed" date, if that Windows setting is on (check with `fsutil behavior query disablelastaccess`). cardsift never changes file dates itself; the report's first line says whether the setting was on (`last_access_updates`). If dates matter, for example in an incident investigation, make a forensic copy of the disk before scanning.
