@@ -11,7 +11,8 @@ namespace Cardsift.Detection.Tests;
 /// </summary>
 public partial class ReferenceTests
 {
-    [GeneratedRegex(@"(?<![A-Za-z0-9_])[0-9]{12,19}(?![A-Za-z0-9_])")]
+    // Not joined to a letter, digit or underscore, and not part of a decimal (digit-dot before, or dot-digit after).
+    [GeneratedRegex(@"(?<![A-Za-z0-9_])(?<![0-9]\.)[0-9]{12,19}(?![A-Za-z0-9_])(?!\.[0-9])")]
     private static partial Regex PlainNumber();
 
     private static List<(long Offset, string Masked)> Reference(string text) =>

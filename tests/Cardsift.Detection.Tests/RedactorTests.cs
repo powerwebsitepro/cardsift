@@ -13,6 +13,15 @@ public class RedactorTests
     }
 
     [Fact]
+    public void Masks_numbers_that_look_like_decimals_too()
+    {
+        // The detector skips decimals to avoid false positives; the redactor masks them anyway, because
+        // hiding a little too much in a log line is harmless.
+        Assert.Equal($"w=-0.{TestCards.Mask(TestCards.Visa)}", Redactor.Redact($"w=-0.{TestCards.Visa}"));
+        Assert.Equal($"{TestCards.Mask(TestCards.Visa)}.25", Redactor.Redact($"{TestCards.Visa}.25"));
+    }
+
+    [Fact]
     public void Leaves_text_without_card_data_unchanged()
     {
         const string text = "nothing here 1234567890123 x";
