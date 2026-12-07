@@ -13,12 +13,12 @@ internal sealed class SizeEstimate : IDisposable
     private long _total = -1;
     private bool _disposed;
 
-    private SizeEstimate(IReadOnlyList<string> targets, IReadOnlyList<string> exclusions, CancellationToken cancellation)
+    private SizeEstimate(IReadOnlyList<string> targets, IReadOnlyList<string> exclusions, ScanPause? pause, CancellationToken cancellation)
     {
         _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         CancellationToken token = _stop.Token;
         _task = Task.Factory.StartNew(
-            () => Count(targets, exclusions, token),
+            () => Count(targets, exclusions, pause, token),
             token,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
@@ -28,8 +28,9 @@ internal sealed class SizeEstimate : IDisposable
     public long? Total => Volatile.Read(ref _total) is long total and >= 0 ? total : null;
 
     /// <summary>Starts counting in the background.</summary>
-    public static SizeEstimate Start(IReadOnlyList<string> targets, IReadOnlyList<string> exclusions, CancellationToken cancellation) =>
-        new(targets, exclusions, cancellation);
+    public static SizeEstimate Start(IReadOnlyList<string> targets, IReadOnlyList<string> exclusions, CancellationToken cancellation,
+        ScanPause? pause = null) =>
+        new(targets, exclusions, pause, cancellation);
 
     /// <summary>Waits until counting is finished (tests only).</summary>
     internal bool WaitForTotal(TimeSpan timeout)
@@ -44,7 +45,7 @@ internal sealed class SizeEstimate : IDisposable
         }
     }
 
-    private void Count(IReadOnlyList<string> targets, IReadOnlyList<string> exclusions, CancellationToken token)
+    private void Count(IReadOnlyList<string> targets, IReadOnlyList<string> exclusions, ScanPause? pause, CancellationToken token)
     {
         Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
         long sum = 0;
@@ -53,6 +54,7 @@ internal sealed class SizeEstimate : IDisposable
             foreach (WalkItem item in FileWalker.Walk(targets, exclusions))
             {
                 token.ThrowIfCancellationRequested();
+                pause?.WaitWhilePaused(token); // a paused scan also stops listing folders
                 if (item.Kind == WalkItemKind.File)
                 {
                     sum += item.Length;

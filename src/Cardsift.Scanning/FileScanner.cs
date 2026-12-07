@@ -58,7 +58,7 @@ internal sealed class FileScanner : IDisposable
     internal ReadOnlySpan<byte> Buffer => _buffer;
 
     /// <summary>Scans <paramref name="path"/> and passes each finding to <paramref name="onFinding"/>.</summary>
-    public FileScanResult Scan(string path, Action<Finding> onFinding, CancellationToken cancellation)
+    public FileScanResult Scan(string path, Action<Finding> onFinding, CancellationToken cancellation, ScanPause? pause = null)
     {
         Stream stream;
         try
@@ -72,12 +72,12 @@ internal sealed class FileScanner : IDisposable
 
         using (stream)
         {
-            return Read(stream, onFinding, cancellation);
+            return Read(stream, onFinding, pause, cancellation);
         }
     }
 
     // Any failure except cancellation is recorded for this file, and the scan goes on with the next one.
-    private FileScanResult Read(Stream stream, Action<Finding> onFinding, CancellationToken cancellation)
+    private FileScanResult Read(Stream stream, Action<Finding> onFinding, ScanPause? pause, CancellationToken cancellation)
     {
         int used = 0;
         long total = 0;
@@ -98,6 +98,7 @@ internal sealed class FileScanner : IDisposable
                 _session.Feed(_buffer.AsSpan(0, n), _findings);
                 Emit(onFinding);
                 cancellation.ThrowIfCancellationRequested();
+                pause?.WaitWhilePaused(cancellation); // large files can take minutes, so pause between reads
             }
 
             _session.Complete(_findings);

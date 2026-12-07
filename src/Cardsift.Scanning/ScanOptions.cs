@@ -18,6 +18,9 @@ public sealed class ScanOptions
     /// <summary>Overrides the detected run mode (tests only).</summary>
     internal RunMode? RunModeOverride { get; init; }
 
+    /// <summary>Lets the caller pause and resume the scan; <see langword="null"/> when pausing isn't offered.</summary>
+    public ScanPause? Pause { get; init; }
+
     /// <summary>Overrides how files are opened (tests only).</summary>
     internal Func<string, Stream>? OpenFileOverride { get; init; }
 
@@ -107,6 +110,9 @@ public sealed class ScanResult
 
     /// <summary>Junctions and symbolic links not followed.</summary>
     public long LinksSkipped { get; set; }
+
+    /// <summary>Time the scan spent paused; included in the time from start to finish.</summary>
+    public TimeSpan PausedTime { get; set; }
 
     /// <summary>Process exit code: 0 clean, 1 found, 2 clean but incomplete, 3 error.</summary>
     public int ExitCode => Status == ScanStatus.Failed ? ExitCodes.Error
