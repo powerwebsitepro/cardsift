@@ -25,6 +25,32 @@ public class DetectionTests
     }
 
     [Theory]
+    [InlineData("-0." + TestCards.Visa + ",")]        // fraction part, as in model weights
+    [InlineData("weight 12." + TestCards.Visa)]
+    [InlineData(TestCards.Visa + ".25 total")]        // whole part of a decimal
+    [InlineData("4111 1111 1111 1111.5")]
+    [InlineData("[0." + TestCards.Amex + ", 1." + TestCards.Mastercard + "]")]
+    public void Decimal_numbers_are_not_card_numbers(string text)
+    {
+        Assert.Empty(Scan(text));
+        Assert.Empty(Scan(text, Encoding.Unicode));
+        Assert.Empty(Scan(text, Encoding.BigEndianUnicode));
+    }
+
+    [Theory]
+    [InlineData("card " + TestCards.Visa + ". Next")]  // end of a sentence
+    [InlineData("card " + TestCards.Visa + ".")]
+    [InlineData("no." + TestCards.Visa)]               // dot after a letter
+    [InlineData("." + TestCards.Visa)]
+    [InlineData("1. " + TestCards.Visa)]               // numbered list
+    [InlineData(TestCards.Visa + ".txt")]
+    [InlineData("12," + TestCards.Visa + ",34")]       // CSV: a comma is never a decimal point here
+    public void Dots_that_are_not_decimal_points_dont_hide_a_number(string text)
+    {
+        Assert.Equal(TestCards.Mask(TestCards.Visa), Single(text).MaskedPan);
+    }
+
+    [Theory]
     [InlineData("4111 1111 1111 1111")]
     [InlineData("4111-1111-1111-1111")]
     [InlineData("3782 822463 10005")]

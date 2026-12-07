@@ -78,6 +78,26 @@ public class StreamingTests
     }
 
     [Fact]
+    public void Decimal_point_is_seen_wherever_the_chunks_split()
+    {
+        // The decimal check looks two symbols back ("0."), so those must survive the move to the next chunk.
+        // Long enough that the detector scans before the last chunk (it waits for the start of the file to
+        // classify it as text or binary).
+        string padding = new('.', 10_000);
+        string text = padding + "w=-0." + TestCards.Visa + ", ok " + TestCards.Amex + "\n" + padding;
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            byte[] data = encoding.GetBytes(text);
+            int at = encoding.GetByteCount(padding);
+            for (int split = at; split < at + 400; split++)
+            {
+                Finding f = Assert.Single(ScanInChunks(data, [split, data.Length - split]));
+                Assert.Equal(TestCards.Mask(TestCards.Amex), f.MaskedPan);
+            }
+        }
+    }
+
+    [Fact]
     public void Number_across_a_large_chunk_boundary_is_found_once()
     {
         byte[] data = Encoding.ASCII.GetBytes(new string('.', (1 << 20) - 8) + TestCards.Visa + new string('.', 100));
@@ -102,7 +122,7 @@ public class StreamingTests
     {
         Gen<string> token = Gen.OneOf(
             Gen.Elements(TestCards.Visa, TestCards.Amex, "4111 1111 1111 1111", $";{TestCards.Visa}=2512101?",
-                $"%B{TestCards.Jcb}^A/B^2512101?", " ", "\n", "-", "x", "%", ";", "B", "=", "^", "\0"),
+                $"%B{TestCards.Jcb}^A/B^2512101?", " ", "\n", "-", "x", "%", ";", "B", "=", "^", "\0", ".", "0."),
             Gen.Choose(0, 9).Select(d => d.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         Gen<string> text = token.ListOf().Select(t => string.Concat(t));
         Gen<int[]> sizes = Gen.Choose(1, 300).ArrayOf();
