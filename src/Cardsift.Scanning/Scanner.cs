@@ -72,8 +72,9 @@ public static class Scanner
         try
         {
             bool background = options.BackgroundMode && NativeMethods.EnterBackgroundMode();
-            log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}");
-            report.WriteScan(Version, started, runMode, targets, exclusions, background);
+            string lastAccess = LastAccessUpdates.Read();
+            log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}; last-access updates {lastAccess}");
+            report.WriteScan(Version, started, runMode, targets, exclusions, background, lastAccess);
 
             foreach (WalkItem item in FileWalker.Walk(targets, exclusions))
             {

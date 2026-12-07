@@ -75,6 +75,7 @@ Two extra checks on track data reduce false positives: the expiry month must be 
 | **Cloud-only placeholders** (OneDrive, Dropbox and similar) | Skipped, never downloaded. Already downloaded copies are scanned. | Scanning must not trigger downloads. Follow-up after phase 1. |
 | **File size** | No limit. Files are read in ~1 MB chunks so memory use stays constant. | A size limit would hide large logs and database dumps, which are common places for card data. |
 | **Long scans** | The console shows the file being scanned. | |
+| **Last-accessed dates** | Not preserved. The Windows setting (`NtfsDisableLastAccessUpdate`, read from the registry without admin rights) is recorded in the `scan` record, and the README says to make a forensic copy before scanning when dates matter. | Preserving the dates would mean opening every file with write-attributes access, which a read-only scanner shouldn't ask for and which fails on files the account can't write. On many PCs Windows turns these updates off anyway. |
 
 ### 2.5 Text encodings
 
@@ -101,7 +102,7 @@ Record types:
 
 | `type` | When | Main fields |
 |---|---|---|
-| `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode |
+| `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
 | `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding` |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |

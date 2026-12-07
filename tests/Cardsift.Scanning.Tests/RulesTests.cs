@@ -71,4 +71,26 @@ public class RulesTests
         Assert.Equal(2, new ScanResult { ReportPath = "", LogPath = "", Status = ScanStatus.Interrupted }.ExitCode);
         Assert.Equal(3, new ScanResult { ReportPath = "", LogPath = "", Status = ScanStatus.Failed, Findings = 4 }.ExitCode);
     }
+
+    [Theory]
+    [InlineData(0, "enabled")]
+    [InlineData(1, "disabled")]
+    [InlineData(2, "enabled")]
+    [InlineData(3, "disabled")]
+    [InlineData(unchecked((int)0x80000000), "enabled")]
+    [InlineData(unchecked((int)0x80000001), "disabled")]
+    [InlineData(unchecked((int)0x80000002), "enabled")]
+    [InlineData(unchecked((int)0x80000003), "disabled")]
+    [InlineData(null, "unknown")]
+    [InlineData("1", "unknown")]
+    public void Last_access_setting_is_described(object? value, string expected)
+    {
+        Assert.Equal(expected, LastAccessUpdates.Describe(value));
+    }
+
+    [Fact]
+    public void Last_access_setting_can_be_read_without_admin()
+    {
+        Assert.Contains(LastAccessUpdates.Read(), new[] { "enabled", "disabled", "unknown" });
+    }
 }
