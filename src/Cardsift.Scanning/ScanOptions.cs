@@ -18,6 +18,9 @@ public sealed class ScanOptions
     /// <summary>Overrides the detected run mode (tests only).</summary>
     internal RunMode? RunModeOverride { get; init; }
 
+    /// <summary>Overrides how files are opened (tests only).</summary>
+    internal Func<string, Stream>? OpenFileOverride { get; init; }
+
     /// <summary><c>%USERPROFILE%\cardsift</c>.</summary>
     public static string DefaultOutputRoot =>
         Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "cardsift");
@@ -35,9 +38,9 @@ public enum RunMode
 /// <summary>How a scan ended.</summary>
 public enum ScanStatus
 {
-    /// <summary>Every file was scanned.</summary>
+    /// <summary>Every file was scanned, or skipped for an expected reason and listed as <c>not_scanned</c>.</summary>
     Complete,
-    /// <summary>Some files were not scanned or had errors.</summary>
+    /// <summary>Some files had unexpected errors (<c>scan_error</c> records).</summary>
     Incomplete,
     /// <summary>Stopped by the user (Ctrl+C).</summary>
     Interrupted,
@@ -69,12 +72,15 @@ public sealed class ScanResult
     /// <summary>Findings written to the report.</summary>
     public long Findings { get; set; }
 
-    /// <summary><c>not_scanned</c> records written.</summary>
+    /// <summary>
+    /// <c>not_scanned</c> records written, other than containers: files and folders skipped because they were
+    /// locked, access denied, gone, cloud-only, or couldn't be read. They don't make the scan incomplete.
+    /// </summary>
     public long NotScanned { get; set; }
 
     /// <summary>
     /// Compressed or container files (ZIP, DOCX, PDF, ...). Their raw bytes are scanned but the files inside
-    /// are not opened. They are a known gap, so they don't make the scan incomplete.
+    /// are not opened. A known gap, counted separately.
     /// </summary>
     public long Containers { get; set; }
 

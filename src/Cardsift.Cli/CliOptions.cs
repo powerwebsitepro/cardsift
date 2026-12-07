@@ -26,7 +26,8 @@ internal sealed class CliOptions
           -h, --help         Show this help.
 
         Exit codes: 0 nothing found, 1 card data found,
-                    2 nothing found but some files weren't scanned, 3 error.
+                    2 nothing found but some files had errors or the scan was
+                    stopped early, 3 error.
         """;
 
     /// <summary>Parses <paramref name="args"/>; returns an error message, or <see langword="null"/> on success.</summary>

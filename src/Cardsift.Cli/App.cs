@@ -83,7 +83,7 @@ internal static class App
         string status = r.Status switch
         {
             ScanStatus.Complete => "Scan complete.",
-            ScanStatus.Incomplete => "Scan finished, but some files weren't scanned.",
+            ScanStatus.Incomplete => "Scan finished, but some files had errors.",
             ScanStatus.Interrupted => "Scan interrupted.",
             _ => "Scan failed. See the log for details.",
         };
@@ -91,7 +91,7 @@ internal static class App
         output.WriteLine(status);
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1})", r.FilesScanned, FormatBytes(r.BytesScanned)));
         output.WriteLine(string.Format(c, "  Card data found:  {0:N0}", r.Findings));
-        output.WriteLine(string.Format(c, "  Not scanned:      {0:N0}", r.NotScanned));
+        output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
         output.WriteLine(string.Format(c, "  Containers:       {0:N0} (ZIP, DOCX, PDF, ...: files inside not opened)", r.Containers));
         output.WriteLine(string.Format(c, "  Errors:           {0:N0}", r.ScanErrors));
         output.WriteLine($"  Report:           {Redactor.Redact(r.ReportPath)}");

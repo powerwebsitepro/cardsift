@@ -136,7 +136,7 @@ public class ScannerTests
     }
 
     [Fact]
-    public void Locked_file_is_listed_and_scan_is_incomplete()
+    public void Locked_file_is_listed_and_scan_is_still_complete()
     {
         using var t = new TempFolder();
         string locked = t.Write("locked.txt", "x");
@@ -147,8 +147,11 @@ public class ScannerTests
             r = Run(t);
         }
 
-        Assert.Equal(ScanStatus.Incomplete, r.Status);
-        Assert.Equal(2, r.ExitCode);
+        // Windows keeps some files locked all the time (pagefile.sys, registry files), so a locked file
+        // is listed but doesn't make the scan incomplete.
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(1, r.NotScanned);
         JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
         Assert.Equal("locked", ns.GetProperty("reason").GetString());
         Assert.Equal(locked, ns.GetProperty("path").GetString());
@@ -303,8 +306,9 @@ public class ScannerTests
         try
         {
             ScanResult r = Run(t, mode: RunMode.Administrator);
-            Assert.Equal(ScanStatus.Incomplete, r.Status);
-            Assert.Equal(2, r.ExitCode);
+            Assert.Equal(ScanStatus.Complete, r.Status);
+            Assert.Equal(0, r.ExitCode);
+            Assert.Equal(1, r.NotScanned);
             JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
             Assert.Equal("access_denied", ns.GetProperty("reason").GetString());
         }
@@ -312,6 +316,57 @@ public class ScannerTests
         {
             AllowRead(denied);
         }
+    }
+
+    [Fact]
+    public void Unexpected_error_is_a_scan_error_and_makes_the_scan_incomplete()
+    {
+        using var t = new TempFolder();
+        string bad = t.Write("bad.txt", "x");
+        t.Write("ok.txt", "y");
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.StandardUser,
+            OpenFileOverride = path => path == bad ? throw new InvalidOperationException("boom") : File.OpenRead(path),
+        }, null, CancellationToken.None);
+
+        Assert.Equal(ScanStatus.Incomplete, r.Status);
+        Assert.Equal(2, r.ExitCode);
+        Assert.Equal(1, r.ScanErrors);
+        Assert.Equal(1, r.FilesScanned);
+        Assert.Equal(bad, Assert.Single(OfType(Records(r), "scan_error")).GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public void Skipped_files_and_folders_never_make_the_scan_incomplete()
+    {
+        // Locked, gone and unreadable files are all expected on a real disk.
+        using var t = new TempFolder();
+        string locked = t.Write("locked.txt", "x");
+        string gone = t.Write("gone.txt", "x");
+        string unreadable = t.Write("unreadable.txt", "x");
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.Administrator,
+            OpenFileOverride = path =>
+                path == locked ? throw new IOException("locked", unchecked((int)0x80070020))
+                : path == gone ? throw new FileNotFoundException("gone")
+                : path == unreadable ? throw new IOException("device error")
+                : File.OpenRead(path),
+        }, null, CancellationToken.None);
+
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(0, r.ExitCode);
+        Assert.Equal(3, r.NotScanned);
+        Assert.Equal(
+            ["disappeared", "locked", "read_error"],
+            OfType(Records(r), "not_scanned").Select(n => n.GetProperty("reason").GetString()).Order(StringComparer.Ordinal));
     }
 
     [Fact]
