@@ -47,6 +47,7 @@ public class CliTests
         using var help = new StringWriter();
         Assert.Equal(0, App.Run(["--help"], help, TextWriter.Null, CancellationToken.None));
         Assert.Contains("Usage: cardsift", help.ToString(), StringComparison.Ordinal);
+        Assert.Contains("P pauses and resumes", help.ToString(), StringComparison.Ordinal);
         using var version = new StringWriter();
         Assert.Equal(0, App.Run(["--version"], version, TextWriter.Null, CancellationToken.None));
         // The release workflow builds with the version from the tag, so don't hard-code it here.

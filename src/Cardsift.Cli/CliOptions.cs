@@ -25,6 +25,8 @@ internal sealed class CliOptions
           --version          Show the version.
           -h, --help         Show this help.
 
+        While scanning: P pauses and resumes; Ctrl+C stops and writes the summary.
+
         Exit codes: 0 nothing found, 1 card data found,
                     2 nothing found but some files had errors or the scan was
                     stopped early, 3 error.
