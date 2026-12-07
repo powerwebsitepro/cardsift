@@ -108,6 +108,9 @@ public sealed class ScanResult
     /// <summary>Junctions and symbolic links not followed.</summary>
     public long LinksSkipped { get; set; }
 
+    /// <summary>Image files (JPEG, PNG, ...) recognized by their first bytes and not scanned. Counted, not listed.</summary>
+    public long ImagesSkipped { get; set; }
+
     /// <summary>Process exit code: 0 clean, 1 found, 2 clean but incomplete, 3 error.</summary>
     public int ExitCode => Status == ScanStatus.Failed ? ExitCodes.Error
         : Findings > 0 ? ExitCodes.Found

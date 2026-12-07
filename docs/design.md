@@ -49,6 +49,7 @@ Two extra checks on track data reduce false positives: the expiry month must be 
 
 - **PANs embedded in longer digit runs**, for example fixed-width batch records. These are skipped in v1 because without the record layout almost every long digit run contains a Luhn-valid substring. A later version may detect fixed-width record structure.
 - **Containers and compressed files** (ZIP, DOCX, XLSX, PDF streams and so on) are read as raw bytes, which finds nothing inside compressed content. They are listed in the report as `not_scanned` with reason `container` and counted separately (`containers` in the summary). Because this is a known gap and almost every PC has such files, **they do not make the scan incomplete** and don't change the exit code. Options considered: counting them as not scanned (exit code 2 on almost every real scan) — rejected so that exit code 2 points to a problem the user can act on.
+- **Image files** (JPEG, PNG, GIF, BMP, TIFF and camera raw, WebP, ICO, HEIC, AVIF) are recognized by their first bytes, whatever their name, and not scanned: their compressed pixel data gives false positives, and finding card numbers in pictures needs OCR, which is a later phase. Only the first read is made; those bytes never reach the detector and are cleared. Images are counted (`images_skipped` in the summary) but not listed, because a Windows PC has tens of thousands of them (icons, app assets). The checks are strict enough that a text file never matches (for example, `BM` alone doesn't make a BMP). A file renamed to `.jpg` is still scanned unless its bytes really are an image.
 - **Cloud-only placeholder files** are never downloaded (see 2.4).
 - **Other encodings** (UTF-32, EBCDIC, code pages that are not ASCII-compatible) are not decoded.
 
@@ -106,7 +107,7 @@ Record types:
 | `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
-| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings, not scanned, containers, scan errors, links skipped), whether the scan was limited |
+| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings, not scanned, containers, scan errors, links skipped, images skipped), whether the scan was limited |
 
 A missing `summary` line means the scan was interrupted or crashed.
 

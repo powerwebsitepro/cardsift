@@ -10,7 +10,7 @@ internal enum FileOutcome
     Error,
 }
 
-internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false);
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false);
 
 /// <summary>
 /// Scans one file at a time with one reusable, pinned read buffer and one detection session.
@@ -91,6 +91,11 @@ internal sealed class FileScanner : IDisposable
                 used = Math.Max(used, n);
                 if (total == 0)
                 {
+                    if (ImageFormats.IsImage(_buffer.AsSpan(0, n)))
+                    {
+                        return new FileScanResult(FileOutcome.Scanned, n, IsImage: true); // skipped: see ImageFormats
+                    }
+
                     container = ContainerFormats.IsContainer(_buffer.AsSpan(0, n));
                 }
 

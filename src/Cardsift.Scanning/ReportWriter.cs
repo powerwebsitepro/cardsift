@@ -101,6 +101,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteNumber("containers", result.Containers);
         j.WriteNumber("scan_errors", result.ScanErrors);
         j.WriteNumber("links_skipped", result.LinksSkipped);
+        j.WriteNumber("images_skipped", result.ImagesSkipped);
         j.WriteBoolean("limited_scan", result.RunMode == RunMode.StandardUser);
     });
 
