@@ -31,22 +31,22 @@ public class EdgeCaseTests
     public void Brand_accepts_its_shortest_and_longest_length_and_nothing_outside(string prefix, int min, int max, CardBrand brand)
     {
         var random = new Random(prefix.GetHashCode(StringComparison.Ordinal));
-        foreach (int length in new[] { min, max })
+        foreach (string pan in new[] { min, max }.Select(length => TestCards.Generate(prefix, length, random)))
         {
-            string pan = TestCards.Generate(prefix, length, random);
             Assert.True(PanValidator.TryValidate(TestCards.Digits(pan), out CardBrand found), $"{pan} should be valid");
             Assert.Equal(brand, found);
             Assert.Equal(TestCards.Mask(pan), Assert.Single(Scan($" {pan} ")).MaskedPan);
         }
 
-        foreach (int length in new[] { min - 1, max + 1 })
+        // Lengths just outside the brand's range, skipping ones that are valid for another reason
+        // (outside 12–19 overall, or Visa's 16 and 19 next to its 13).
+        IEnumerable<int> outside = new[] { min - 1, max + 1 }
+            .Where(length => length is >= PanValidator.MinLength and <= PanValidator.MaxLength)
+            .Where(length => !(brand == CardBrand.Visa && length is 16 or 19));
+        foreach (string pan in outside.Select(length => TestCards.Generate(prefix, length, random)))
         {
-            if (length is >= PanValidator.MinLength and <= PanValidator.MaxLength && !(brand == CardBrand.Visa && length is 16 or 19))
-            {
-                string pan = TestCards.Generate(prefix, length, random);
-                Assert.Equal(CardBrand.Unknown, PanValidator.LookupBrand(TestCards.Digits(pan)));
-                Assert.Empty(Scan($" {pan} "));
-            }
+            Assert.Equal(CardBrand.Unknown, PanValidator.LookupBrand(TestCards.Digits(pan)));
+            Assert.Empty(Scan($" {pan} "));
         }
     }
 
@@ -192,11 +192,11 @@ public class EdgeCaseTests
     [Fact]
     public void Arguments_and_disposal_are_checked()
     {
-        var session = new DetectionSession();
+        using var session = new DetectionSession();
         Assert.Throws<ArgumentNullException>(() => session.Feed([1], null!));
         Assert.Throws<ArgumentNullException>(() => session.Complete(null!));
         session.Dispose();
-        session.Dispose(); // second dispose is harmless
+        session.Dispose(); // second dispose is harmless (and `using` disposes a third time)
         Assert.Throws<ObjectDisposedException>(() => session.Feed([1], []));
         Assert.Throws<ObjectDisposedException>(() => session.Complete([]));
     }
