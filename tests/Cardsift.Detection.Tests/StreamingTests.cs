@@ -109,16 +109,9 @@ public class StreamingTests
 
         Prop.ForAll(text.ToArbitrary(), sizes.ToArbitrary(), (t, s) =>
         {
-            foreach (string encoding in new[] { "utf-8", "utf-16le", "utf-16be" })
-            {
-                byte[] data = Encode(t, encoding);
-                if (!DetectionSession.Scan(data).SequenceEqual(ScanInChunks(data, s)))
-                {
-                    return false;
-                }
-            }
-
-            return true;
+            return new[] { "utf-8", "utf-16le", "utf-16be" }
+                .Select(encoding => Encode(t, encoding))
+                .All(data => DetectionSession.Scan(data).SequenceEqual(ScanInChunks(data, s)));
         }).QuickCheckThrowOnFailure();
     }
 }

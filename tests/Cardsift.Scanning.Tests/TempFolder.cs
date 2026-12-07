@@ -5,9 +5,9 @@ internal sealed class TempFolder : IDisposable
 {
     public TempFolder()
     {
-        Root = Path.Combine(Path.GetTempPath(), "cardsift-tests", Guid.NewGuid().ToString("N"));
-        Data = Path.Combine(Root, "data");
-        Output = Path.Combine(Root, "out");
+        Root = Path.Join(Path.GetTempPath(), "cardsift-tests", Guid.NewGuid().ToString("N"));
+        Data = Path.Join(Root, "data");
+        Output = Path.Join(Root, "out");
         Directory.CreateDirectory(Data);
     }
 
@@ -22,7 +22,7 @@ internal sealed class TempFolder : IDisposable
 
     public string WriteBytes(string relative, byte[] bytes)
     {
-        string path = Path.Combine(Data, relative);
+        string path = Path.Join(Data, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, bytes);
         return path;
@@ -34,11 +34,10 @@ internal sealed class TempFolder : IDisposable
         {
             Directory.Delete(Root, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-        }
-        catch (UnauthorizedAccessException)
-        {
+            // Best effort: a file still held open (for example by antivirus) must not fail the test.
+            // The folder is under %TEMP% with a random name, so a leftover does no harm.
         }
     }
 }

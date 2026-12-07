@@ -32,11 +32,10 @@ jobs:
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: csharp
-          build-mode: manual
+          # No build: CodeQL reads the source directly. A traced build also writes out source-generator
+          # output (regex and P/Invoke code under obj/), which CodeQL then reports as if it were ours.
+          build-mode: none
           queries: security-and-quality
-
-      - name: Build
-        run: dotnet build --configuration Release
 
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
