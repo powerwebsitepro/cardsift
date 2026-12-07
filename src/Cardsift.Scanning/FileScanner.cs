@@ -44,7 +44,11 @@ internal sealed class FileScanner : IDisposable
     {
         _open = open;
         CryptographicOperations.ZeroMemory(_buffer);
+        ExcludedFromCrashDumps = CrashDumps.Exclude(_buffer);
     }
+
+    /// <summary>Whether Windows accepted keeping the read buffer out of crash dumps.</summary>
+    internal bool ExcludedFromCrashDumps { get; }
 
     /// <summary>Exposed for tests that check the buffer is cleared after each file.</summary>
     internal ReadOnlySpan<byte> Buffer => _buffer;
@@ -126,6 +130,11 @@ internal sealed class FileScanner : IDisposable
     public void Dispose()
     {
         CryptographicOperations.ZeroMemory(_buffer);
+        if (ExcludedFromCrashDumps)
+        {
+            _ = CrashDumps.StopExcluding(_buffer);
+        }
+
         _session.Dispose();
     }
 }
