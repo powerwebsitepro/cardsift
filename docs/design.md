@@ -204,17 +204,28 @@ The session keeps a small carry-over window (the longest possible match) so a nu
 
 - AI writes the code; **the project owner reviews and approves every pull request**, after automated checks pass.
 - Flow: branch → code and tests → push → pull request (what, why, how tested, risks) → checks → owner review → **owner merges**. AI never merges and never pushes to `main`.
-- No rulesets or branch protection.
 - Tools: GitHub built-ins (Actions, CodeQL, Dependabot, dependency review, secret scanning with push protection, private vulnerability reporting, artifact attestations) and open-source test tools (xUnit, FsCheck, SharpFuzz, Stryker.NET, Coverlet, BenchmarkDotNet, .NET analyzers with warnings as errors).
-- **CI comes later in phase 1** ("first get some code, then add checks"): fast checks on every pull request (build, tests, card-data-leak test, CodeQL, dependency review) and slow checks nightly (fuzzing, mutation testing, opening an issue on failure).
+- **Checks** (added once there was code): fast checks on every pull request (build and tests, including the card-data-leak test; CodeQL; dependency review) and slow checks nightly (fuzzing, mutation testing, opening an issue on failure). CodeQL runs without a build (`build-mode: none`) so generated code under `obj/` isn't reported as ours.
 - A separate AI review of pull requests is added later in phase 1.
 
-### 7.1 Test data
+### 7.1 Repository rules
+
+Rules started out unnecessary with one maintainer, then were added once the checks existed:
+
+| Ruleset | Rules | Why |
+|---|---|---|
+| `main` branch | Changes only through a pull request (0 approvals: the owner can't approve their own PRs, and only people with write access can merge); required checks *Build and test*, *Analyze C#*, *Dependency review*; branch up to date before merging; CodeQL blocks new high or critical security alerts and errors; review conversations resolved; squash merge only; no force-push or deletion. Admin bypass is for pull requests only, so nobody pushes straight to `main`. | Every commit on `main` passed the checks against the code before it; one commit per PR. |
+| `release tags: create` | Only admins can create `v*` tags. | A tag starts a release. |
+| `release tags: no move or delete` | Nobody can move or delete a `v*` tag; no bypass. | A version always points at the code it was built from. A failed release gets a new version number. |
+
+Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNERS` (only one person can merge).
+
+### 7.2 Test data
 
 - Generated Luhn-valid numbers and published test card numbers may be used anywhere, including committed files.
 - **Real card data from real systems never goes into the repository.**
 
-### 7.2 Beta criteria
+### 7.3 Beta criteria
 
 1. All automated tests pass, including chunk boundaries, UTF-8/UTF-16 equivalence, generated cases and fuzzing.
 2. A test proves no full PAN reaches the report, console or logs.
@@ -239,7 +250,8 @@ The session keeps a small carry-over window (the longest possible match) so a nu
 
 | Item | When |
 |---|---|
-| CI checks; separate AI review | Later in phase 1 |
+| Separate AI review of pull requests | Later in phase 1 |
+| Signed commits required on `main` | Once the AI's commits are signed |
 | Test data details | After code exists |
 | Levels, evidence, false-positive rules | After beta |
 | ZIP, DOCX, XLSX | After MVP |
