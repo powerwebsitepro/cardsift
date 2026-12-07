@@ -1,0 +1,12 @@
+{
+  "stryker-config": {
+    "project": "Cardsift.Scanning.csproj",
+    "test-projects": ["Cardsift.Scanning.Tests.csproj"],
+    "reporters": ["progress", "html", "json", "markdown"],
+    "thresholds": {
+      "high": 90,
+      "low": 75,
+      "break": 70
+    }
+  }
+}
