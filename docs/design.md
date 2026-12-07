@@ -103,12 +103,16 @@ Record types:
 | `type` | When | Main fields |
 |---|---|---|
 | `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `backup_rights`, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
-| `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding` |
+| `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
 | `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings, not scanned, containers, scan errors, links skipped), whether the scan was limited |
 
 A missing `summary` line means the scan was interrupted or crashed.
+
+**Times** in the report are local time with the UTC offset, for example `2026-12-06T21:40:12-05:00` (owner decision): readers see their own clock time, and the offset keeps times from different PCs and daylight-saving changes unambiguous. The console shows local time without the offset.
+
+**File details** are read only for files with findings (once per file), so they don't slow the scan. Owner names are looked up once per account and remembered, because a domain lookup can be slow. The last-accessed time is left out because the scan itself may change it (section 2.4), and the created time because copying a file resets it.
 
 **Location:** `line` (1-based) for findings in text files; `offset` (byte offset) only for findings in binary data. Each finding has exactly one of the two.
 
