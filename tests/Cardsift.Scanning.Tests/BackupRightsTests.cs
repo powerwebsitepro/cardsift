@@ -23,6 +23,9 @@ public class BackupRightsTests
     [InlineData(@"C:\a\b.txt", @"\\?\C:\a\b.txt")]
     [InlineData(@"\\?\C:\a.txt", @"\\?\C:\a.txt")]
     [InlineData(@"relative.txt", @"relative.txt")]
+    [InlineData(@"C:\", @"\\?\C:\")]
+    [InlineData(@"C:x.txt", @"C:x.txt")] // relative to the current folder on C:
+    [InlineData(@"ab\c", @"ab\c")]
     public void Full_paths_get_the_long_path_prefix(string path, string expected)
     {
         Assert.Equal(expected, BackupRights.ToExtendedPath(path));
