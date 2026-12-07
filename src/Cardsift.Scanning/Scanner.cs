@@ -46,6 +46,7 @@ public static class Scanner
     public static ScanResult Run(ScanOptions options, IScanProgress? progress, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(options);
+        bool heapLeftOut = CrashDumps.LeaveOutHeap();
         DateTimeOffset started = DateTimeOffset.Now;
         RunMode runMode = options.RunModeOverride ?? NativeMethods.CurrentRunMode();
 
@@ -72,6 +73,12 @@ public static class Scanner
         try
         {
             bool background = options.BackgroundMode && NativeMethods.EnterBackgroundMode();
+            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffer excluded {fileScanner.ExcludedFromCrashDumps}");
+            if (CrashDumps.DotNetDumpSetting() is { } dumpVariable)
+            {
+                log.Write($"Warning: {dumpVariable}=1 turns on .NET crash dumps; a crash could write file contents to disk.");
+            }
+
             string lastAccess = LastAccessUpdates.Read();
             log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}; last-access updates {lastAccess}");
             report.WriteScan(Version, started, runMode, targets, exclusions, background, lastAccess);

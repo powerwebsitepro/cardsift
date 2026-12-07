@@ -169,7 +169,9 @@ Logs go to `%USERPROFILE%\cardsift\logs\cardsift-YYYYMMDD-HHMMSS.log`, one per s
 
 **System impact:** cardsift runs in Windows background mode by default (lower CPU, I/O and memory priority) so the computer stays usable during a full scan. `--fast` turns this off. One scanning thread at first; files are enumerated lazily and findings are streamed to the report, so memory stays flat. Files are opened with the sequential-scan hint.
 
-**Later:** keep sensitive memory out of the pagefile; disable crash dumps for the process.
+**Crash dumps** (added before beta, owner decision): if cardsift crashes, Windows Error Reporting may save the process memory to disk, including card numbers from the file being read. cardsift tells WER not to collect heap memory (`WerSetFlags` with `WER_FAULT_REPORTING_FLAG_NOHEAP`) and registers the 1 MB read buffer as excluded from dumps (`WerRegisterExcludedMemoryBlock`). Microsoft's documentation doesn't say whether an administrator-configured full dump (WER LocalDumps) honours both, so this reduces the risk rather than guaranteeing it. .NET's own crash dumps (`DOTNET_DbgEnableMiniDump=1`) are outside WER; cardsift logs a warning when that is set. The log records whether Windows accepted both settings. Considered: excluding cardsift from WER entirely (`WerAddExcludedApplication`) — rejected because it writes a permanent registry setting on the user's PC.
+
+**Later:** keep sensitive memory out of the pagefile.
 
 ---
 
@@ -209,7 +211,7 @@ The session keeps a small carry-over window (the longest possible match) so a nu
 - Flow: branch → code and tests → push → pull request (what, why, how tested, risks) → checks → owner review → **owner merges**. AI never merges and never pushes to `main`.
 - Tools: GitHub built-ins (Actions, CodeQL, Dependabot, dependency review, secret scanning with push protection, private vulnerability reporting, artifact attestations) and open-source test tools (xUnit, FsCheck, SharpFuzz, Stryker.NET, Coverlet, BenchmarkDotNet, .NET analyzers with warnings as errors).
 - **Checks** (added once there was code): fast checks on every pull request (build and tests, including the card-data-leak test; CodeQL; dependency review) and slow checks nightly (fuzzing, mutation testing, opening an issue on failure). CodeQL runs without a build (`build-mode: none`) so generated code under `obj/` isn't reported as ours.
-- A separate AI review of pull requests is added later in phase 1.
+- No separate AI review of pull requests for now (owner decision); the owner reviews every PR.
 
 ### 7.1 Repository rules
 
@@ -253,7 +255,7 @@ Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNER
 
 | Item | When |
 |---|---|
-| Separate AI review of pull requests | Later in phase 1 |
+| Separate AI review of pull requests | Not planned for now |
 | Signed commits required on `main` | Once the AI's commits are signed |
 | Test data details | After code exists |
 | Levels, evidence, false-positive rules | After beta |
