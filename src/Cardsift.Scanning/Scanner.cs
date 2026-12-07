@@ -78,6 +78,7 @@ public static class Scanner
         using BackupRights? backupRights = (options.BackupRightsOverride ?? runMode == RunMode.Administrator)
             ? BackupRights.TryEnable()
             : null;
+        var details = new FileDetailsReader();
         using var fileScanner = options.OpenFileOverride is { } open ? new FileScanner(open)
             : backupRights is not null ? new FileScanner(BackupRights.Open)
             : new FileScanner();
@@ -116,7 +117,7 @@ public static class Scanner
                         break;
                     default:
                         ScanProgress state = progress is null ? default : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed);
-                        ScanFile(item.Path, fileScanner, report, log, result, runMode, progress, state, cancellation);
+                        ScanFile(item.Path, fileScanner, details, report, log, result, runMode, progress, state, cancellation);
                         bytesDone += item.Length;
                         break;
                 }
@@ -154,13 +155,15 @@ public static class Scanner
         return result;
     }
 
-    private static void ScanFile(string path, FileScanner scanner, ReportWriter report, ScanLog log, ScanResult result,
-        RunMode runMode, IScanProgress? progress, ScanProgress state, CancellationToken cancellation)
+    private static void ScanFile(string path, FileScanner scanner, FileDetailsReader detailsReader, ReportWriter report,
+        ScanLog log, ScanResult result, RunMode runMode, IScanProgress? progress, ScanProgress state, CancellationToken cancellation)
     {
         progress?.CurrentFile(Redactor.Redact(path), state);
+        FileDetails? details = null; // read once, only for files with findings
         FileScanResult outcome = scanner.Scan(path, f =>
         {
-            report.WriteFinding(path, f);
+            details ??= detailsReader.Read(path);
+            report.WriteFinding(path, f, details.Value);
             result.Findings++;
         }, cancellation);
 
