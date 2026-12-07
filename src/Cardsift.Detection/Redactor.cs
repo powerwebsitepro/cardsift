@@ -56,7 +56,7 @@ public static class Redactor
                 }
 
                 int p = cursor + rel;
-                if (SymbolMatcher.TryMatch(s, p, out SymbolMatch match))
+                if (SymbolMatcher.TryMatch(s, p, out SymbolMatch match, includeDecimals: true))
                 {
                     result ??= new StringBuilder(text.Length);
                     result.Append(text, copied, match.Start - copied);

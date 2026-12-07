@@ -218,10 +218,10 @@ internal sealed class Lane : IDisposable
         }
     }
 
-    // Drops symbols that are no longer needed, keeping one symbol before the cursor for the left-boundary check.
+    // Drops symbols that are no longer needed, keeping the symbols before the cursor that the boundary checks read.
     private void Compact()
     {
-        int keep = Math.Max(0, _cursor - 1);
+        int keep = Math.Max(0, _cursor - SymbolMatcher.LookBehind);
         if (keep == 0)
         {
             return;

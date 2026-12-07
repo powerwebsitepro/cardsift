@@ -49,6 +49,18 @@ internal static class SymbolMatcher
     /// <summary>Letters, digits and underscore join onto a number and make it part of a longer token.</summary>
     public static bool IsJoining(byte b) => IsDigit(b) || (uint)((b | 0x20) - 'a') <= 'z' - 'a' || b == '_';
 
+    /// <summary>Symbols before a match that the matcher may look at: a decimal point and the digit before it.</summary>
+    public const int LookBehind = 2;
+
+    /// <summary>
+    /// True when the digits at <paramref name="p"/> are the fraction part of a decimal number, as in
+    /// <c>-0.4111111111111111</c>: model weights, coordinates and measurements are full of these.
+    /// </summary>
+    private static bool AfterDecimalPoint(ReadOnlySpan<byte> s, int p) => p >= 2 && s[p - 1] == '.' && IsDigit(s[p - 2]);
+
+    /// <summary>True when the digits ending at <paramref name="end"/> are the whole part of a decimal, as in <c>4111111111111111.25</c>.</summary>
+    private static bool BeforeDecimalPoint(ReadOnlySpan<byte> s, int end) => end + 1 < s.Length && s[end] == '.' && IsDigit(s[end + 1]);
+
     // Track 1 characters are 0x20–0x5F (space to underscore); ^ % ? are field separators and sentinels.
     private static bool IsTrack1Char(byte b) => b is >= 0x20 and <= 0x5F and not (byte)'^' and not (byte)'%' and not (byte)'?';
 
@@ -61,7 +73,13 @@ internal static class SymbolMatcher
     };
 
     /// <summary>Tries to match at <paramref name="p"/>, which must hold one of <see cref="StartSymbols"/>.</summary>
-    public static bool TryMatch(ReadOnlySpan<byte> s, int p, out SymbolMatch match)
+    /// <param name="s">The symbols.</param>
+    /// <param name="p">The start position.</param>
+    /// <param name="match">The match, when there is one.</param>
+    /// <param name="includeDecimals">
+    /// Also match numbers that are part of a decimal. The redactor sets this: masking too much is harmless there.
+    /// </param>
+    public static bool TryMatch(ReadOnlySpan<byte> s, int p, out SymbolMatch match, bool includeDecimals = false)
     {
         match = default;
         byte c = s[p];
@@ -71,9 +89,36 @@ internal static class SymbolMatcher
             (byte)'%' => p + 1 < s.Length && s[p + 1] == 'B' && TryTrack1(s, p, p + 2, out match),
             (byte)';' => TryTrack2(s, p, p + 1, out match),
             (byte)'B' => leftBoundary && TryTrack1(s, p, p + 1, out match),
-            _ => leftBoundary && IsDigit(c) && CouldStartNumber(s, p)
-                && (TryTrack2(s, p, p, out match) || TryPan(s, p, out match)),
+            _ => leftBoundary && IsDigit(c) && TryNumber(s, p, includeDecimals, out match),
         };
+    }
+
+    // Track 2 without sentinels, or a plain card number.
+    private static bool TryNumber(ReadOnlySpan<byte> s, int p, bool includeDecimals, out SymbolMatch match)
+    {
+        match = default;
+        if (!includeDecimals && AfterDecimalPoint(s, p))
+        {
+            return false;
+        }
+
+        if (!CouldStartNumber(s, p))
+        {
+            return false;
+        }
+
+        if (TryTrack2(s, p, p, out match))
+        {
+            return true;
+        }
+
+        if (TryPan(s, p, out match) && (includeDecimals || !BeforeDecimalPoint(s, match.End)))
+        {
+            return true;
+        }
+
+        match = default;
+        return false;
     }
 
     /// <summary>
