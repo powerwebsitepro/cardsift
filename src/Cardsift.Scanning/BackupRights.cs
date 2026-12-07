@@ -40,14 +40,21 @@ internal sealed class BackupRights : IDisposable
     public static Stream Open(string path)
     {
         SafeFileHandle handle = NativeMethods.OpenForBackupRead(ToExtendedPath(path));
-        if (handle.IsInvalid)
+        try
         {
-            int error = System.Runtime.InteropServices.Marshal.GetLastPInvokeError();
-            handle.Dispose();
-            throw ToException((uint)error, path);
-        }
+            if (handle.IsInvalid)
+            {
+                throw ToException((uint)System.Runtime.InteropServices.Marshal.GetLastPInvokeError(), path);
+            }
 
-        return new FileStream(handle, FileAccess.Read, bufferSize: 0);
+            return new FileStream(handle, FileAccess.Read, bufferSize: 0);
+        }
+        catch
+        {
+            // The FileStream owns the handle once created; on any failure before that, close it here.
+            handle.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Adds the <c>\\?\</c> prefix to a full local path, so long paths work.</summary>
