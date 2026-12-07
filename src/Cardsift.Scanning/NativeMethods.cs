@@ -27,4 +27,109 @@ internal static partial class NativeMethods
             ? RunMode.Administrator
             : RunMode.StandardUser;
     }
+
+    // ---- Backup rights (see BackupRights) ----
+
+    public const string BackupPrivilegeName = "SeBackupPrivilege";
+
+    private const uint TokenAdjustPrivileges = 0x0020;
+    private const uint TokenQuery = 0x0008;
+    private const uint SePrivilegeEnabled = 0x00000002;
+    private const int ErrorNotAllAssigned = 1300;
+    private const uint GenericRead = 0x80000000;
+    private const uint FileFlagBackupSemantics = 0x02000000;
+    private const uint FileFlagSequentialScan = 0x08000000;
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TokenPrivileges
+    {
+        public uint PrivilegeCount;
+        public uint LuidLow;
+        public int LuidHigh;
+        public uint Attributes;
+    }
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(IntPtr process, uint desiredAccess, out IntPtr token);
+
+    [LibraryImport("advapi32.dll", EntryPoint = "LookupPrivilegeValueW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool LookupPrivilegeValue(string? systemName, string name, out ulong luid);
+
+    [LibraryImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AdjustTokenPrivileges(
+        IntPtr token,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAll,
+        in TokenPrivileges newState,
+        uint bufferLength,
+        out TokenPrivileges previousState,
+        out uint returnLength);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(
+        string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+        uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+    /// <summary>
+    /// Enables a privilege the process token already has. On success the token handle and the previous state
+    /// are returned for <see cref="RestorePrivileges"/>; fails when the token doesn't have the privilege.
+    /// </summary>
+    public static bool TryEnablePrivilege(string name, out IntPtr token, out TokenPrivileges previous)
+    {
+        previous = default;
+        if (!OpenProcessToken(GetCurrentProcess(), TokenAdjustPrivileges | TokenQuery, out token))
+        {
+            return false;
+        }
+
+        if (LookupPrivilegeValue(null, name, out ulong luid))
+        {
+            var state = new TokenPrivileges
+            {
+                PrivilegeCount = 1,
+                LuidLow = (uint)luid,
+                LuidHigh = (int)(luid >> 32),
+                Attributes = SePrivilegeEnabled,
+            };
+            bool adjusted = AdjustTokenPrivileges(token, false, in state, (uint)Marshal.SizeOf<TokenPrivileges>(), out previous, out _);
+
+            // AdjustTokenPrivileges "succeeds" when the token doesn't hold the privilege; that case is error 1300.
+            if (adjusted && Marshal.GetLastPInvokeError() != ErrorNotAllAssigned)
+            {
+                return true;
+            }
+        }
+
+        CloseHandle(token);
+        token = IntPtr.Zero;
+        return false;
+    }
+
+    /// <summary>Puts back the state saved by <see cref="TryEnablePrivilege"/> and closes the token.</summary>
+    public static void RestorePrivileges(IntPtr token, TokenPrivileges previous)
+    {
+        if (previous.PrivilegeCount > 0)
+        {
+            AdjustTokenPrivileges(token, false, in previous, 0, out _, out _);
+        }
+
+        CloseHandle(token);
+    }
+
+    /// <summary>Opens an existing file for reading with backup semantics; check <c>IsInvalid</c> and the last error.</summary>
+    public static Microsoft.Win32.SafeHandles.SafeFileHandle OpenForBackupRead(string path) =>
+        CreateFile(
+            path,
+            GenericRead,
+            (uint)(FileShare.ReadWrite | FileShare.Delete),
+            IntPtr.Zero,
+            3, // OPEN_EXISTING
+            FileFlagBackupSemantics | FileFlagSequentialScan,
+            IntPtr.Zero);
 }

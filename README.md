@@ -19,7 +19,7 @@ cardsift --exclude C:\Temp    # skip a folder (repeatable)
 cardsift --fast               # don't run in low-priority background mode
 ```
 
-Run it as administrator to scan files your account can't normally read. Without administrator rights it runs a limited scan and skips those files.
+Run it as administrator to scan files your account can't normally read. As administrator, cardsift uses Windows backup rights (read only, the way backup programs work), so even files whose permissions shut out administrators are scanned. Without administrator rights it runs a limited scan and skips those files.
 
 Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`.
 

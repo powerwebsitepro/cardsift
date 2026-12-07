@@ -68,7 +68,7 @@ Two extra checks on track data reduce false positives: the expiry month must be 
 | Situation | Behaviour | Reason |
 |---|---|---|
 | **Run as standard user** | Access-denied files are skipped silently: no per-file record, no count. The console says this is a limited scan. | A standard-user scan of `C:\` hits hundreds of thousands of access-denied files; listing them adds noise and no value. |
-| **Run as administrator** | Every file the account can read is scanned. Access-denied files are reported as `not_scanned`. | |
+| **Run as administrator** | cardsift turns on Windows backup rights (`SeBackupPrivilege`) and opens files and folders with backup semantics, so files are read whatever their permissions. Read only: write access is never requested. The privilege is switched off again when the scan ends. If it can't be turned on, files are opened normally and access-denied files are reported as `not_scanned`. The `scan` record says which (`backup_rights`). | An administrator scan is meant to cover the whole disk; files with locked-down permissions are where sensitive exports end up. Backup rights don't get past locked files (`pagefile.sys`, registry files). |
 | **Elevation** | cardsift never asks for elevation itself. The report's first record states the run mode. | The user chooses. |
 | **Locked files** | Skipped immediately with no retry, each listed as `not_scanned` / `locked`. | Retrying slows a full scan for little gain. |
 | **Junctions and symbolic links** | Not followed. | Avoids loops and double counting. `.lnk` shortcuts are ordinary files and are scanned. |
@@ -102,7 +102,7 @@ Record types:
 
 | `type` | When | Main fields |
 |---|---|---|
-| `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
+| `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `backup_rights`, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
 | `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding` |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |

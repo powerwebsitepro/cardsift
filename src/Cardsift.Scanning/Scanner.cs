@@ -68,7 +68,12 @@ public static class Scanner
         var result = new ScanResult { ReportPath = reportStream.Name, LogPath = logStream.Name, RunMode = runMode };
         using var report = new ReportWriter(reportStream);
         using var log = new ScanLog(logStream, Path.GetFileName(logStream.Name));
-        using var fileScanner = options.OpenFileOverride is { } open ? new FileScanner(open) : new FileScanner();
+        using BackupRights? backupRights = (options.BackupRightsOverride ?? runMode == RunMode.Administrator)
+            ? BackupRights.TryEnable()
+            : null;
+        using var fileScanner = options.OpenFileOverride is { } open ? new FileScanner(open)
+            : backupRights is not null ? new FileScanner(BackupRights.Open)
+            : new FileScanner();
 
         try
         {
@@ -80,8 +85,8 @@ public static class Scanner
             }
 
             string lastAccess = LastAccessUpdates.Read();
-            log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}; last-access updates {lastAccess}");
-            report.WriteScan(Version, started, runMode, targets, exclusions, background, lastAccess);
+            log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}; backup rights {backupRights is not null}; last-access updates {lastAccess}");
+            report.WriteScan(Version, started, runMode, targets, exclusions, background, backupRights is not null, lastAccess);
 
             foreach (WalkItem item in FileWalker.Walk(targets, exclusions))
             {
