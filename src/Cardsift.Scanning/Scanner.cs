@@ -158,11 +158,24 @@ public static class Scanner
         RunMode runMode, IScanProgress? progress, ScanProgress state, CancellationToken cancellation)
     {
         progress?.CurrentFile(Redactor.Redact(path), state);
+        long count = 0;
+        Finding? first = null;
         FileScanResult outcome = scanner.Scan(path, f =>
         {
             report.WriteFinding(path, f);
             result.Findings++;
+            count++;
+            first ??= f;
         }, cancellation);
+
+        if (first is not null)
+        {
+            result.FilesWithFindings++;
+            if (result.FindingFiles.Count < ScanResult.FindingFilesShown)
+            {
+                result.FindingFiles.Add(new FileWithFindings(Redactor.Redact(path), count, first.MaskedPan, first.Line, first.ByteOffset));
+            }
+        }
 
         result.BytesScanned += outcome.Bytes;
         switch (outcome.Outcome)

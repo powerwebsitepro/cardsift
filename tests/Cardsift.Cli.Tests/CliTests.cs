@@ -68,7 +68,8 @@ public class CliTests
                 outputRoot: Path.Join(root, "out"), runMode: RunMode.StandardUser, showProgress: true);
             string text = output.ToString();
             Assert.Equal(1, code);
-            Assert.Contains("Card data found:  1", text, StringComparison.Ordinal);
+            Assert.Contains("Card data found:  1 in 1 file", text, StringComparison.Ordinal);
+            Assert.Contains("411111******1111.txt: 1 (first: 411111******1111, line 1)", text, StringComparison.Ordinal);
             Assert.Contains("Limited scan", text, StringComparison.Ordinal);
             Assert.Contains("Scan started:", text, StringComparison.Ordinal);
             Assert.Matches(@"Finished: +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(took \d+ s\)", text);
@@ -78,6 +79,45 @@ public class CliTests
         {
             Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void Summary_lists_at_most_20_files_with_findings()
+    {
+        string root = Path.Join(Path.GetTempPath(), "cardsift-cli-tests", Guid.NewGuid().ToString("N"));
+        string data = Path.Join(root, "data");
+        Directory.CreateDirectory(data);
+        for (int i = 0; i < 23; i++)
+        {
+            File.WriteAllText(Path.Join(data, $"f{i:00}.txt"), $"{Visa}\n{Visa}\n");
+        }
+
+        File.WriteAllText(Path.Join(data, "clean.txt"), "nothing here");
+        try
+        {
+            using var output = new StringWriter();
+            App.Run([data, "--fast"], output, TextWriter.Null, CancellationToken.None,
+                outputRoot: Path.Join(root, "out"), runMode: RunMode.StandardUser, showProgress: false);
+            string text = output.ToString();
+            Assert.Contains("Card data found:  46 in 23 files", text, StringComparison.Ordinal);
+            Assert.Equal(20, text.Split('\n').Count(l => l.Contains(": 2 (first: 411111******1111, line 1)", StringComparison.Ordinal)));
+            Assert.Contains("...and 3 more files: see the report", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("clean.txt", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Visa, text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Finding_line_shows_line_or_offset()
+    {
+        Assert.Equal(@"C:\a.csv: 1,234 (first: 411111******1111, line 14)",
+            App.FindingLine(new FileWithFindings(@"C:\a.csv", 1234, "411111******1111", 14, 300)));
+        Assert.Equal(@"C:\b.bin: 1 (first: 378282*****0005, offset 5,120)",
+            App.FindingLine(new FileWithFindings(@"C:\b.bin", 1, "378282*****0005", null, 5120)));
     }
 
     [Theory]

@@ -93,7 +93,19 @@ internal static class App
         output.WriteLine($"  Started:          {ProgressText.FormatTime(r.Started)}");
         output.WriteLine($"  Finished:         {ProgressText.FormatTime(r.Finished)} (took {ProgressText.FormatDuration(r.Finished - r.Started)})");
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1})", r.FilesScanned, FormatBytes(r.BytesScanned)));
-        output.WriteLine(string.Format(c, "  Card data found:  {0:N0}", r.Findings));
+        output.WriteLine(r.Findings == 0
+            ? "  Card data found:  0"
+            : string.Format(c, "  Card data found:  {0:N0} in {1:N0} {2}", r.Findings, r.FilesWithFindings, r.FilesWithFindings == 1 ? "file" : "files"));
+        foreach (FileWithFindings f in r.FindingFiles)
+        {
+            output.WriteLine("    " + FindingLine(f));
+        }
+
+        if (r.FilesWithFindings > r.FindingFiles.Count)
+        {
+            output.WriteLine(string.Format(c, "    ...and {0:N0} more files: see the report", r.FilesWithFindings - r.FindingFiles.Count));
+        }
+
         output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
         output.WriteLine(string.Format(c, "  Containers:       {0:N0} (ZIP, DOCX, PDF, ...: files inside not opened)", r.Containers));
         output.WriteLine(string.Format(c, "  Errors:           {0:N0}", r.ScanErrors));
@@ -102,6 +114,16 @@ internal static class App
         {
             output.WriteLine($"  Log:              {Redactor.Redact(r.LogPath)}");
         }
+    }
+
+    /// <summary>"C:\path\file.csv: 2 (first: 411111******1111, line 14)". Masked numbers only.</summary>
+    internal static string FindingLine(FileWithFindings f)
+    {
+        CultureInfo c = CultureInfo.InvariantCulture;
+        string where = f.FirstLine is long line
+            ? string.Format(c, "line {0:N0}", line)
+            : string.Format(c, "offset {0:N0}", f.FirstOffset);
+        return string.Format(c, "{0}: {1:N0} (first: {2}, {3})", f.RedactedPath, f.Count, f.FirstMasked, where);
     }
 
     internal static string FormatBytes(long bytes)

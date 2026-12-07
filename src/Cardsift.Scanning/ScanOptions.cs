@@ -81,6 +81,15 @@ public sealed class ScanResult
     /// <summary>Findings written to the report.</summary>
     public long Findings { get; set; }
 
+    /// <summary>Files with at least one finding.</summary>
+    public long FilesWithFindings { get; set; }
+
+    /// <summary>The first <see cref="FindingFilesShown"/> files with findings, in the order found.</summary>
+    public IList<FileWithFindings> FindingFiles { get; } = [];
+
+    /// <summary>How many files with findings <see cref="FindingFiles"/> keeps.</summary>
+    public const int FindingFilesShown = 20;
+
     /// <summary>
     /// <c>not_scanned</c> records written, other than containers: files and folders skipped because they were
     /// locked, access denied, gone, cloud-only, or couldn't be read. They don't make the scan incomplete.
@@ -118,3 +127,11 @@ public static class ExitCodes
     /// <summary>Error.</summary>
     public const int Error = 3;
 }
+
+/// <summary>A file with findings, for the console summary. The path is already redacted.</summary>
+/// <param name="RedactedPath">File path, with any card number in it masked.</param>
+/// <param name="Count">Number of findings in the file.</param>
+/// <param name="FirstMasked">Masked card number of the first finding.</param>
+/// <param name="FirstLine">Line of the first finding in a text file; <see langword="null"/> for binary files.</param>
+/// <param name="FirstOffset">Byte offset of the first finding.</param>
+public sealed record FileWithFindings(string RedactedPath, long Count, string FirstMasked, long? FirstLine, long FirstOffset);
