@@ -8,7 +8,27 @@ namespace Cardsift.Detection;
 public static class Redactor
 {
     /// <summary>Returns <paramref name="text"/> with every detected card number or track masked.</summary>
+    /// <remarks>
+    /// Masking keeps the last 4 digits, and those digits can join the text after them into a new valid
+    /// number (for example a 19-digit number directly followed by <c>-822463-10005</c>). So redaction is
+    /// repeated until nothing changes. Every pass that changes the text removes digits, so it always ends.
+    /// </remarks>
     public static string Redact(string text)
+    {
+        string current = text;
+        while (true)
+        {
+            string next = RedactOnce(current);
+            if (ReferenceEquals(next, current))
+            {
+                return current;
+            }
+
+            current = next;
+        }
+    }
+
+    private static string RedactOnce(string text)
     {
         if (string.IsNullOrEmpty(text))
         {

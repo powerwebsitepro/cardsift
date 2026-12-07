@@ -116,7 +116,7 @@ internal static class SymbolMatcher
         {
             int n = ReadPanDigits(s, i, digits);
             int j = i + n;
-            if (n < PanValidator.MinLength || j >= s.Length || s[j] != '^')
+            if (n is < PanValidator.MinLength or > PanValidator.MaxLength || j >= s.Length || s[j] != '^')
             {
                 return false;
             }
@@ -178,7 +178,7 @@ internal static class SymbolMatcher
         {
             int n = ReadPanDigits(s, i, digits);
             int j = i + n;
-            if (n < PanValidator.MinLength || j >= s.Length || s[j] != '=')
+            if (n is < PanValidator.MinLength or > PanValidator.MaxLength || j >= s.Length || s[j] != '=')
             {
                 return false;
             }

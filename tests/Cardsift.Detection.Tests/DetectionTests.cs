@@ -122,6 +122,17 @@ public class DetectionTests
         Assert.Empty(Scan(text));
     }
 
+    [Theory]
+    [InlineData("41111111111111111111=2512101?")]           // 20 digits before the track 2 separator
+    [InlineData(";41111111111111111111=2512101?")]
+    [InlineData("%B41111111111111111111^DOE/J^2512101?")]  // 20 digits in track 1
+    [InlineData("B41111111111111111111^DOE/J^2512101")]
+    public void Too_many_digits_before_a_track_separator_is_no_match_not_a_crash(string text)
+    {
+        // Found by fuzzing: exactly 20 digits followed by '=' or '^' used to read past the digit buffer.
+        Assert.Empty(Scan(text));
+    }
+
     [Fact]
     public void Invalid_track2_falls_back_to_plain_number()
     {
