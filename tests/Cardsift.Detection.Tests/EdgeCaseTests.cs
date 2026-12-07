@@ -20,7 +20,7 @@ public class EdgeCaseTests
         { "3528", 16, 19, CardBrand.Jcb },
         { "300", 14, 19, CardBrand.DinersClub },
         { "38", 16, 19, CardBrand.DinersClub },
-        { "62", 16, 19, CardBrand.UnionPay },
+        { "6200", 16, 19, CardBrand.UnionPay }, // not "62": 622126–622925 is Discover
         { "6759", 12, 19, CardBrand.Maestro },
         { "2200", 16, 19, CardBrand.Mir },
         { "9792", 16, 16, CardBrand.Troy },
@@ -30,7 +30,8 @@ public class EdgeCaseTests
     [MemberData(nameof(BrandLengths))]
     public void Brand_accepts_its_shortest_and_longest_length_and_nothing_outside(string prefix, int min, int max, CardBrand brand)
     {
-        var random = new Random(prefix.GetHashCode(StringComparison.Ordinal));
+        // Fixed seed: string.GetHashCode is randomized per process and made this test flaky.
+        var random = new Random((prefix.Length * 1000) + (min * 20) + max);
         foreach (string pan in new[] { min, max }.Select(length => TestCards.Generate(prefix, length, random)))
         {
             Assert.True(PanValidator.TryValidate(TestCards.Digits(pan), out CardBrand found), $"{pan} should be valid");
