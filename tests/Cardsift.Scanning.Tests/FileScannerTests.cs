@@ -61,7 +61,7 @@ public class FileScannerTests
     public void Missing_file_is_disappeared()
     {
         using var scanner = new FileScanner();
-        FileScanResult r = scanner.Scan(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), _ => { }, CancellationToken.None);
+        FileScanResult r = scanner.Scan(Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N")), _ => { }, CancellationToken.None);
         Assert.Equal(NotScannedReason.Disappeared, r.Reason);
     }
 

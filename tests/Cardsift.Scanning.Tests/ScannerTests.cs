@@ -102,7 +102,7 @@ public class ScannerTests
         using var t = new TempFolder();
         t.Write("keep.txt", TestCards.Visa);
         t.Write(@"skip\x.txt", TestCards.Amex);
-        string skip = Path.Combine(t.Data, "skip");
+        string skip = Path.Join(t.Data, "skip");
         ScanResult r = Run(t, exclusions: [skip]);
         Assert.Equal(1, r.Findings);
         List<JsonElement> records = Records(r);
@@ -116,7 +116,7 @@ public class ScannerTests
     {
         using var t = new TempFolder();
         Directory.CreateDirectory(t.Output);
-        File.WriteAllText(Path.Combine(t.Output, "planted.txt"), TestCards.Visa);
+        File.WriteAllText(Path.Join(t.Output, "planted.txt"), TestCards.Visa);
         ScanResult r = Run(t, target: t.Root);
         Assert.Equal(0, r.Findings);
     }
@@ -131,8 +131,8 @@ public class ScannerTests
         Assert.NotEqual(first.ReportPath, second.ReportPath);
         Assert.True(File.Exists(first.ReportPath));
         Assert.EndsWith(".jsonl", first.ReportPath, StringComparison.Ordinal);
-        Assert.Equal(Path.Combine(t.Output, "reports"), Path.GetDirectoryName(first.ReportPath));
-        Assert.Equal(Path.Combine(t.Output, "logs"), Path.GetDirectoryName(first.LogPath));
+        Assert.Equal(Path.Join(t.Output, "reports"), Path.GetDirectoryName(first.ReportPath));
+        Assert.Equal(Path.Join(t.Output, "logs"), Path.GetDirectoryName(first.LogPath));
     }
 
     [Fact]
@@ -188,8 +188,8 @@ public class ScannerTests
     {
         using var t = new TempFolder();
         t.Write(@"real\a.txt", TestCards.Visa);
-        string junction = Path.Combine(t.Data, "link");
-        string target = Path.Combine(t.Data, "real");
+        string junction = Path.Join(t.Data, "link");
+        string target = Path.Join(t.Data, "real");
         using (Process p = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{junction}\" \"{target}\"")
         { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!)
         {

@@ -10,8 +10,8 @@ internal static class OutputFiles
     public static (FileStream Report, FileStream Log) Create(string root, DateTimeOffset started)
     {
         CreatePrivateDirectory(root);
-        string reports = Path.Combine(root, "reports");
-        string logs = Path.Combine(root, "logs");
+        string reports = Path.Join(root, "reports");
+        string logs = Path.Join(root, "logs");
         CreatePrivateDirectory(reports);
         CreatePrivateDirectory(logs);
 
@@ -19,8 +19,8 @@ internal static class OutputFiles
         for (int attempt = 1; ; attempt++)
         {
             string name = attempt == 1 ? $"cardsift-{stamp}" : $"cardsift-{stamp}-{attempt}";
-            string reportPath = Path.Combine(reports, name + ".jsonl");
-            string logPath = Path.Combine(logs, name + ".log");
+            string reportPath = Path.Join(reports, name + ".jsonl");
+            string logPath = Path.Join(logs, name + ".log");
             if (File.Exists(reportPath) || File.Exists(logPath))
             {
                 continue; // never overwrite an earlier scan

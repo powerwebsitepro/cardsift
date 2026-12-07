@@ -20,7 +20,7 @@ public sealed class ScanOptions
 
     /// <summary><c>%USERPROFILE%\cardsift</c>.</summary>
     public static string DefaultOutputRoot =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "cardsift");
+        Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "cardsift");
 }
 
 /// <summary>Whether the scan runs with administrator rights.</summary>

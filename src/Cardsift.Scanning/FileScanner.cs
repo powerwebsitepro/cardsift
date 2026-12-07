@@ -62,6 +62,15 @@ internal sealed class FileScanner : IDisposable
             return Failed(ex);
         }
 
+        using (stream)
+        {
+            return Read(stream, onFinding, cancellation);
+        }
+    }
+
+    // Any failure except cancellation is recorded for this file, and the scan goes on with the next one.
+    private FileScanResult Read(Stream stream, Action<Finding> onFinding, CancellationToken cancellation)
+    {
         int used = 0;
         long total = 0;
         bool container = false;
@@ -87,11 +96,7 @@ internal sealed class FileScanner : IDisposable
             Emit(onFinding);
             return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container);
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return Failed(ex) with { Bytes = total };
         }
@@ -100,7 +105,6 @@ internal sealed class FileScanner : IDisposable
             CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, used));
             _session.Reset();
             _findings.Clear();
-            stream.Dispose();
         }
     }
 
