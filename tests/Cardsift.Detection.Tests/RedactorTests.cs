@@ -20,6 +20,17 @@ public class RedactorTests
     }
 
     [Fact]
+    public void Masked_digits_never_form_a_new_number_with_the_text_after_them()
+    {
+        // Found by fuzzing: a 19-digit Diners number whose last 4 digits plus "-822463-10005"
+        // form a valid grouped Amex number once the rest is masked.
+        const string text = "3056930902590473782-822463-10005";
+        string redacted = Redactor.Redact(text);
+        Assert.Equal("305693*********378282*****0005", redacted);
+        Assert.Same(redacted, Redactor.Redact(redacted));
+    }
+
+    [Fact]
     public void Handles_empty_text()
     {
         Assert.Equal("", Redactor.Redact(""));
