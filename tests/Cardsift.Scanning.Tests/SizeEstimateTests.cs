@@ -34,11 +34,10 @@ public class SizeEstimateTests
         t.WriteBytes("a.bin", new byte[10]);
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
-        var estimate = SizeEstimate.Start([t.Data], [], cancel.Token);
+        using var estimate = SizeEstimate.Start([t.Data], [], cancel.Token);
         estimate.WaitForTotal(TimeSpan.FromSeconds(30));
         Assert.Null(estimate.Total);
-        estimate.Dispose();
-        estimate.Dispose(); // second dispose is harmless
+        estimate.Dispose(); // disposing early is harmless (and `using` disposes again)
     }
 
     private sealed class Recorder : IScanProgress
