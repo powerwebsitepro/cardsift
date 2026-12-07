@@ -160,12 +160,25 @@ public static class Scanner
     {
         progress?.CurrentFile(Redactor.Redact(path), state);
         FileDetails? details = null; // read once, only for files with findings
+        long count = 0;
+        Finding? first = null;
         FileScanResult outcome = scanner.Scan(path, f =>
         {
             details ??= detailsReader.Read(path);
             report.WriteFinding(path, f, details.Value);
             result.Findings++;
+            count++;
+            first ??= f;
         }, cancellation);
+
+        if (first is not null)
+        {
+            result.FilesWithFindings++;
+            if (result.FindingFiles.Count < ScanResult.FindingFilesShown)
+            {
+                result.FindingFiles.Add(new FileWithFindings(Redactor.Redact(path), count, first.MaskedPan, first.Line, first.ByteOffset));
+            }
+        }
 
         result.BytesScanned += outcome.Bytes;
         switch (outcome.Outcome)
