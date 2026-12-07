@@ -21,6 +21,9 @@ public sealed class ScanOptions
     /// <summary>Overrides how files are opened (tests only).</summary>
     internal Func<string, Stream>? OpenFileOverride { get; init; }
 
+    /// <summary>Overrides whether backup rights are tried (tests only). By default they are tried for administrator scans.</summary>
+    internal bool? BackupRightsOverride { get; init; }
+
     /// <summary><c>%USERPROFILE%\cardsift</c>.</summary>
     public static string DefaultOutputRoot =>
         Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "cardsift");

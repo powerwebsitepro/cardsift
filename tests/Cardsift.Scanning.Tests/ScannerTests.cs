@@ -17,6 +17,7 @@ public class ScannerTests
             BackgroundMode = false,
             OutputRoot = t.Output,
             RunModeOverride = mode,
+            BackupRightsOverride = false, // an elevated test run would otherwise read the files the tests deny
         }, null, cancellation);
 
     private static List<JsonElement> Records(ScanResult r) =>
