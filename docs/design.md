@@ -228,7 +228,7 @@ The session keeps a small carry-over window (the longest possible match) so a nu
 ## 8. Repository and releases
 
 - Public from the start, Apache 2.0.
-- Starts with `README.md`, `LICENSE`, `SECURITY.md`, `.gitignore`, `.editorconfig`; `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` later.
+- Started with `README.md`, `LICENSE`, `SECURITY.md`, `.gitignore`, `.editorconfig`; `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` added in phase 1.
 - Third-party runtime packages are allowed; a pull request adding one says which package, why, and who maintains it. Versions are locked with `packages.lock.json`.
 - Semantic versioning: `0.1.0-beta.1` … `0.1.0` (MVP) → `0.2.0` … → `1.0.0`.
 - Releases are built only by GitHub Actions from a tag. Each release has a single self-contained `cardsift.exe` (no installer), `SHA256SUMS.txt`, a GitHub artifact attestation and release notes. Code signing (SignPath) after beta; until then Windows SmartScreen warns.
