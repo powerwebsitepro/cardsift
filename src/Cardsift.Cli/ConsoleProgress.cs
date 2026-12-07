@@ -5,33 +5,56 @@ namespace Cardsift.Cli;
 
 /// <summary>
 /// Shows progress, the estimated time left and the file being scanned on one console line, updated at most
-/// four times a second.
+/// four times a second. While the scan is paused, the line says so instead.
 /// </summary>
 internal sealed class ConsoleProgress(TextWriter output) : IScanProgress
 {
+    internal const string PausedLine = "Paused. Press P to resume, or Ctrl+C to stop.";
+
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly Lock _lock = new(); // the scan and the pause key both write the line
     private long _lastUpdate = -1000;
     private bool _shown;
+    private bool _paused;
 
     public void CurrentFile(string redactedPath, ScanProgress progress)
     {
-        if (_clock.ElapsedMilliseconds - _lastUpdate < 250)
+        lock (_lock)
         {
-            return;
-        }
+            if (_paused || _clock.ElapsedMilliseconds - _lastUpdate < 250)
+            {
+                return;
+            }
 
-        _lastUpdate = _clock.ElapsedMilliseconds;
-        int width = Math.Max(20, SafeWidth() - 1);
-        output.Write("\r" + Line(ProgressText.Status(progress), redactedPath, width).PadRight(width));
-        _shown = true;
+            _lastUpdate = _clock.ElapsedMilliseconds;
+            int width = Math.Max(20, SafeWidth() - 1);
+            output.Write("\r" + Line(ProgressText.Status(progress), redactedPath, width).PadRight(width));
+            _shown = true;
+        }
+    }
+
+    /// <summary>Shows the paused line, or lets progress show again from the next file.</summary>
+    public void SetPaused(bool paused)
+    {
+        lock (_lock)
+        {
+            _paused = paused;
+            int width = Math.Max(20, SafeWidth() - 1);
+            output.Write("\r" + (paused ? PausedLine : "Resuming...").PadRight(width));
+            _shown = true;
+            _lastUpdate = -1000; // show the next file at once
+        }
     }
 
     public void Clear()
     {
-        if (_shown)
+        lock (_lock)
         {
-            output.Write("\r" + new string(' ', Math.Max(20, SafeWidth() - 1)) + "\r");
-            _shown = false;
+            if (_shown)
+            {
+                output.Write("\r" + new string(' ', Math.Max(20, SafeWidth() - 1)) + "\r");
+                _shown = false;
+            }
         }
     }
 

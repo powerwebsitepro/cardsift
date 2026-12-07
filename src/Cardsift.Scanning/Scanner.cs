@@ -84,7 +84,8 @@ public static class Scanner
             : new FileScanner();
 
         // Only needed for the console's "time left"; counting lists folders but never reads files.
-        using SizeEstimate? estimate = progress is null ? null : SizeEstimate.Start(targets, exclusions, cancellation);
+        ScanPause? pause = options.Pause;
+        using SizeEstimate? estimate = progress is null ? null : SizeEstimate.Start(targets, exclusions, cancellation, pause);
         var clock = Stopwatch.StartNew();
         long bytesDone = 0;
 
@@ -104,6 +105,7 @@ public static class Scanner
             foreach (WalkItem item in FileWalker.Walk(targets, exclusions))
             {
                 cancellation.ThrowIfCancellationRequested();
+                pause?.WaitWhilePaused(cancellation);
                 switch (item.Kind)
                 {
                     case WalkItemKind.LinkSkipped:
@@ -116,8 +118,9 @@ public static class Scanner
                         RecordError(item.Path, item.Error!, report, log, result);
                         break;
                     default:
-                        ScanProgress state = progress is null ? default : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed);
-                        ScanFile(item.Path, fileScanner, details, report, log, result, runMode, progress, state, cancellation);
+                        ScanProgress state = progress is null ? default
+                            : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed - (pause?.PausedTime ?? TimeSpan.Zero));
+                        ScanFile(item.Path, fileScanner, details, report, log, result, runMode, progress, state, pause, cancellation);
                         bytesDone += item.Length;
                         break;
                 }
@@ -143,8 +146,9 @@ public static class Scanner
         try
         {
             result.Finished = DateTimeOffset.Now;
+            result.PausedTime = pause?.PausedTime ?? TimeSpan.Zero;
             report.WriteSummary(result.Finished, result);
-            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}");
+            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; paused {(long)result.PausedTime.TotalSeconds} s");
         }
         catch (IOException ex)
         {
@@ -156,7 +160,8 @@ public static class Scanner
     }
 
     private static void ScanFile(string path, FileScanner scanner, FileDetailsReader detailsReader, ReportWriter report,
-        ScanLog log, ScanResult result, RunMode runMode, IScanProgress? progress, ScanProgress state, CancellationToken cancellation)
+        ScanLog log, ScanResult result, RunMode runMode, IScanProgress? progress, ScanProgress state, ScanPause? pause,
+        CancellationToken cancellation)
     {
         progress?.CurrentFile(Redactor.Redact(path), state);
         FileDetails? details = null; // read once, only for files with findings
@@ -169,7 +174,7 @@ public static class Scanner
             result.Findings++;
             count++;
             first ??= f;
-        }, cancellation);
+        }, cancellation, pause);
 
         if (outcome.IsImage)
         {

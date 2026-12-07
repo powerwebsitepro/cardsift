@@ -19,11 +19,12 @@ cardsift --exclude C:\Temp    # skip a folder (repeatable)
 cardsift --fast               # don't run in low-priority background mode
 ```
 
-While it runs, one line shows how far along the scan is, the estimated time left and the file being read. The estimate appears once cardsift has listed all the folders (it never reads a file to do that) and the scan has run for 30 seconds. Ctrl+C stops the scan and still writes the summary.
+While it runs, one line shows how far along the scan is, the estimated time left and the file being read. The estimate appears once cardsift has listed all the folders (it never reads a file to do that) and the scan has run for 30 seconds. Press P to pause the scan (for example, to free the disk for a while) and P again to resume; time spent paused is left out of the estimate. Ctrl+C stops the scan, even while paused, and still writes the summary.
 
 ```text
 cardsift 0.1.0-beta.1
 Scan started:     2026-12-06 21:40:12
+Press P to pause, Ctrl+C to stop.
 42% done, about 1 h 5 min left | C:\Users\pat\Documents\exports\orders.csv
 ```
 

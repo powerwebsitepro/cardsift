@@ -14,7 +14,9 @@ Console.CancelKeyPress += (_, e) =>
 
 try
 {
-    return App.Run(args, Console.Out, Console.Error, cancellation.Token, showProgress: !Console.IsOutputRedirected);
+    bool interactive = !Console.IsOutputRedirected && !Console.IsInputRedirected;
+    return App.Run(args, Console.Out, Console.Error, cancellation.Token,
+        showProgress: !Console.IsOutputRedirected, pauseKey: interactive);
 }
 #pragma warning disable CA1031 // last-resort handler: never print raw exception text
 catch (Exception ex)

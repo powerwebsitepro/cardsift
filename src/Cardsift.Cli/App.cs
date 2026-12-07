@@ -8,7 +8,7 @@ namespace Cardsift.Cli;
 internal static class App
 {
     public static int Run(IReadOnlyList<string> args, TextWriter output, TextWriter error, CancellationToken cancellation,
-        string? outputRoot = null, RunMode? runMode = null, bool showProgress = true)
+        string? outputRoot = null, RunMode? runMode = null, bool showProgress = true, bool pauseKey = false)
     {
         (CliOptions cli, string? parseError) = CliOptions.Parse(args);
         if (parseError is not null)
@@ -40,8 +40,10 @@ internal static class App
             }
         }
 
+        using var pause = new ScanPause();
         var options = new ScanOptions
         {
+            Pause = pause,
             Targets = targets,
             Exclusions = cli.Exclusions,
             BackgroundMode = !cli.Fast,
@@ -59,7 +61,14 @@ internal static class App
         }
 
         var progress = new ConsoleProgress(output);
+        if (pauseKey)
+        {
+            output.WriteLine("Press P to pause, Ctrl+C to stop.");
+        }
+
         ScanResult result;
+        using var scanDone = new CancellationTokenSource();
+        Thread? keys = pauseKey ? StartPauseKey(pause, progress, scanDone.Token) : null;
         try
         {
             result = Scanner.Run(options, showProgress ? progress : null, cancellation);
@@ -71,11 +80,46 @@ internal static class App
         }
         finally
         {
+            scanDone.Cancel();
+            keys?.Join();
             progress.Clear();
         }
 
         WriteSummary(output, result);
         return result.ExitCode;
+    }
+
+    /// <summary>Reads keys while the scan runs: P pauses or resumes. Other keys are ignored.</summary>
+    private static Thread StartPauseKey(ScanPause pause, ConsoleProgress progress, CancellationToken scanDone)
+    {
+        var thread = new Thread(() =>
+        {
+            while (!scanDone.IsCancellationRequested)
+            {
+                if (Console.KeyAvailable)
+                {
+                    HandleKey(Console.ReadKey(intercept: true).Key, pause, progress);
+                }
+                else
+                {
+                    scanDone.WaitHandle.WaitOne(100);
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "cardsift pause key",
+        };
+        thread.Start();
+        return thread;
+    }
+
+    internal static void HandleKey(ConsoleKey key, ScanPause pause, ConsoleProgress progress)
+    {
+        if (key == ConsoleKey.P)
+        {
+            progress.SetPaused(pause.Toggle());
+        }
     }
 
     private static void WriteSummary(TextWriter output, ScanResult r)
@@ -91,7 +135,7 @@ internal static class App
 
         output.WriteLine(status);
         output.WriteLine($"  Started:          {ProgressText.FormatTime(r.Started)}");
-        output.WriteLine($"  Finished:         {ProgressText.FormatTime(r.Finished)} (took {ProgressText.FormatDuration(r.Finished - r.Started)})");
+        output.WriteLine($"  Finished:         {ProgressText.FormatTime(r.Finished)} (took {ProgressText.FormatDuration(r.Finished - r.Started)}{Paused(r.PausedTime)})");
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1})", r.FilesScanned, FormatBytes(r.BytesScanned)));
         output.WriteLine(r.Findings == 0
             ? "  Card data found:  0"
@@ -125,6 +169,10 @@ internal static class App
             : string.Format(c, "offset {0:N0}", f.FirstOffset);
         return string.Format(c, "{0}: {1:N0} (first: {2}, {3})", f.RedactedPath, f.Count, f.FirstMasked, where);
     }
+
+    /// <summary>", paused 12 min" when the scan was paused for at least a second, otherwise empty.</summary>
+    internal static string Paused(TimeSpan paused) =>
+        paused >= TimeSpan.FromSeconds(1) ? $", paused {ProgressText.FormatDuration(paused)}" : "";
 
     internal static string FormatBytes(long bytes)
     {
