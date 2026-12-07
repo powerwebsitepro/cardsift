@@ -91,7 +91,7 @@ public static class Scanner
         try
         {
             bool background = options.BackgroundMode && NativeMethods.EnterBackgroundMode();
-            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffer excluded {fileScanner.ExcludedFromCrashDumps}");
+            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffer excluded {fileScanner.ExcludedFromCrashDumps}. Page file: read buffer locked in RAM {fileScanner.LockedInMemory}");
             if (CrashDumps.DotNetDumpSetting() is { } dumpVariable)
             {
                 log.Write($"Warning: {dumpVariable}=1 turns on .NET crash dumps; a crash could write file contents to disk.");
