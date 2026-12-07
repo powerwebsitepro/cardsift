@@ -177,7 +177,7 @@ Logs go to `%USERPROFILE%\cardsift\logs\cardsift-YYYYMMDD-HHMMSS.log`, one per s
 
 **Crash dumps** (added before beta, owner decision): if cardsift crashes, Windows Error Reporting may save the process memory to disk, including card numbers from the file being read. cardsift tells WER not to collect heap memory (`WerSetFlags` with `WER_FAULT_REPORTING_FLAG_NOHEAP`) and registers the 1 MB read buffer as excluded from dumps (`WerRegisterExcludedMemoryBlock`). Microsoft's documentation doesn't say whether an administrator-configured full dump (WER LocalDumps) honours both, so this reduces the risk rather than guaranteeing it. .NET's own crash dumps (`DOTNET_DbgEnableMiniDump=1`) are outside WER; cardsift logs a warning when that is set. The log records whether Windows accepted both settings. Considered: excluding cardsift from WER entirely (`WerAddExcludedApplication`) — rejected because it writes a permanent registry setting on the user's PC.
 
-**Later:** keep sensitive memory out of the pagefile.
+**Page file** (added before beta, owner decision): the read buffer, which holds raw file contents, is locked in RAM (`VirtualLock`, after raising the process's minimum working set by the buffer size), so Windows never writes it to `pagefile.sys`, where card data could stay on disk after cardsift exits. Standard users can do this; if Windows refuses, the scan runs as before and the log says so. Not covered: hibernation (`hiberfil.sys` saves all of RAM), the detector's small working buffers (a few KB around each match, cleared after use), and the Windows file cache, which holds the files cardsift reads like it does for any program.
 
 ---
 
