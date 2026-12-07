@@ -26,7 +26,7 @@ internal sealed class ReportWriter : IDisposable
     }
 
     public void WriteScan(string version, DateTimeOffset started, RunMode runMode, IEnumerable<string> targets,
-        IEnumerable<string> exclusions, bool backgroundMode) => Record("scan", j =>
+        IEnumerable<string> exclusions, bool backgroundMode, string lastAccessUpdates) => Record("scan", j =>
     {
         j.WriteString("tool", "cardsift");
         j.WriteString("version", version);
@@ -35,6 +35,7 @@ internal sealed class ReportWriter : IDisposable
         WriteArray(j, "targets", targets);
         WriteArray(j, "exclusions", exclusions);
         j.WriteBoolean("background_mode", backgroundMode);
+        j.WriteString("last_access_updates", lastAccessUpdates);
     });
 
     public void WriteFinding(string path, Finding finding) => Record("finding", j =>

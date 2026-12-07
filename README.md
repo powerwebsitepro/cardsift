@@ -62,6 +62,7 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 - ZIP, DOCX, XLSX and other compressed or container files aren't opened. They're listed in the report as not scanned.
 - Cloud-only files (OneDrive, Dropbox placeholders) aren't downloaded or scanned.
 - Only drive `C:\` is supported.
+- Reading a file can update its "last accessed" date, if that Windows setting is on (check with `fsutil behavior query disablelastaccess`). cardsift never changes file dates itself; the report's first line says whether the setting was on (`last_access_updates`). If dates matter, for example in an incident investigation, make a forensic copy of the disk before scanning.
 
 ## Design
 

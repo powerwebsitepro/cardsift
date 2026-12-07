@@ -37,6 +37,7 @@ public class ScannerTests
         List<JsonElement> records = Records(r);
         Assert.Equal("scan", records[0].GetProperty("type").GetString());
         Assert.Equal("standard_user", records[0].GetProperty("run_mode").GetString());
+        Assert.Contains(records[0].GetProperty("last_access_updates").GetString(), new[] { "enabled", "disabled", "unknown" });
         Assert.Equal("summary", records[^1].GetProperty("type").GetString());
         Assert.Equal("complete", records[^1].GetProperty("status").GetString());
         Assert.True(records[^1].GetProperty("limited_scan").GetBoolean());
