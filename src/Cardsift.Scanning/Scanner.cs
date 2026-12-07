@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Cardsift.Detection;
 
@@ -7,8 +8,14 @@ namespace Cardsift.Scanning;
 public interface IScanProgress
 {
     /// <summary>Called before each file is read. The path is already redacted.</summary>
-    void CurrentFile(string redactedPath);
+    void CurrentFile(string redactedPath, ScanProgress progress);
 }
+
+/// <summary>How far a scan has got.</summary>
+/// <param name="BytesDone">Size of the files handled so far (scanned or skipped), from the folder listing.</param>
+/// <param name="BytesTotal">Size of all files to scan, or <see langword="null"/> while it is still being counted.</param>
+/// <param name="Elapsed">Time since the scan started.</param>
+public readonly record struct ScanProgress(long BytesDone, long? BytesTotal, TimeSpan Elapsed);
 
 /// <summary>Thrown when the scan can't start, for example when the report can't be created.</summary>
 public sealed class ScanSetupException : Exception
@@ -65,7 +72,7 @@ public static class Scanner
             throw new ScanSetupException($"Can't create the report in {Redactor.Redact(outputRoot)}: {Redactor.Redact(ex.Message)}", ex);
         }
 
-        var result = new ScanResult { ReportPath = reportStream.Name, LogPath = logStream.Name, RunMode = runMode };
+        var result = new ScanResult { ReportPath = reportStream.Name, LogPath = logStream.Name, RunMode = runMode, Started = started };
         using var report = new ReportWriter(reportStream);
         using var log = new ScanLog(logStream, Path.GetFileName(logStream.Name));
         using BackupRights? backupRights = (options.BackupRightsOverride ?? runMode == RunMode.Administrator)
@@ -74,6 +81,11 @@ public static class Scanner
         using var fileScanner = options.OpenFileOverride is { } open ? new FileScanner(open)
             : backupRights is not null ? new FileScanner(BackupRights.Open)
             : new FileScanner();
+
+        // Only needed for the console's "time left"; counting lists folders but never reads files.
+        using SizeEstimate? estimate = progress is null ? null : SizeEstimate.Start(targets, exclusions, cancellation);
+        var clock = Stopwatch.StartNew();
+        long bytesDone = 0;
 
         try
         {
@@ -103,7 +115,9 @@ public static class Scanner
                         RecordError(item.Path, item.Error!, report, log, result);
                         break;
                     default:
-                        ScanFile(item.Path, fileScanner, report, log, result, runMode, progress, cancellation);
+                        ScanProgress state = progress is null ? default : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed);
+                        ScanFile(item.Path, fileScanner, report, log, result, runMode, progress, state, cancellation);
+                        bytesDone += item.Length;
                         break;
                 }
             }
@@ -127,7 +141,8 @@ public static class Scanner
 
         try
         {
-            report.WriteSummary(DateTimeOffset.Now, result);
+            result.Finished = DateTimeOffset.Now;
+            report.WriteSummary(result.Finished, result);
             log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}");
         }
         catch (IOException ex)
@@ -140,9 +155,9 @@ public static class Scanner
     }
 
     private static void ScanFile(string path, FileScanner scanner, ReportWriter report, ScanLog log, ScanResult result,
-        RunMode runMode, IScanProgress? progress, CancellationToken cancellation)
+        RunMode runMode, IScanProgress? progress, ScanProgress state, CancellationToken cancellation)
     {
-        progress?.CurrentFile(Redactor.Redact(path));
+        progress?.CurrentFile(Redactor.Redact(path), state);
         FileScanResult outcome = scanner.Scan(path, f =>
         {
             report.WriteFinding(path, f);

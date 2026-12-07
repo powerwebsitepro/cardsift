@@ -66,6 +66,12 @@ public sealed class ScanResult
     /// <summary>How the scan ended.</summary>
     public ScanStatus Status { get; set; }
 
+    /// <summary>When the scan started.</summary>
+    public DateTimeOffset Started { get; init; }
+
+    /// <summary>When the scan finished (set just before the summary is written).</summary>
+    public DateTimeOffset Finished { get; set; }
+
     /// <summary>Files read to the end.</summary>
     public long FilesScanned { get; set; }
 

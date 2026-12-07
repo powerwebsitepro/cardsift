@@ -14,7 +14,8 @@ internal enum WalkItemKind
     Error,
 }
 
-internal readonly record struct WalkItem(WalkItemKind Kind, string Path, NotScannedReason Reason = default, Exception? Error = null);
+/// <summary>One item from the walk. <see cref="Length"/> is the file size from the folder listing (files only).</summary>
+internal readonly record struct WalkItem(WalkItemKind Kind, string Path, NotScannedReason Reason = default, Exception? Error = null, long Length = 0);
 
 /// <summary>
 /// Lists files lazily, depth first, without following junctions or symbolic links and without
@@ -27,7 +28,7 @@ internal static class FileWalker
     private const FileAttributes RecallOnDataAccess = (FileAttributes)0x00400000;
     private const FileAttributes CloudOnlyMask = FileAttributes.Offline | RecallOnOpen | RecallOnDataAccess;
 
-    private readonly record struct Entry(string Path, FileAttributes Attributes, bool IsDirectory);
+    private readonly record struct Entry(string Path, FileAttributes Attributes, bool IsDirectory, long Length);
 
     private static readonly EnumerationOptions ListOptions = new()
     {
@@ -48,7 +49,8 @@ internal static class FileWalker
 
             if (File.Exists(target))
             {
-                yield return ClassifyFile(target, File.GetAttributes(target));
+                var file = new FileInfo(target);
+                yield return ClassifyFile(target, file.Attributes, file.Length);
                 continue;
             }
 
@@ -112,7 +114,7 @@ internal static class FileWalker
                     }
                     else
                     {
-                        yield return ClassifyFile(entry.Path, entry.Attributes);
+                        yield return ClassifyFile(entry.Path, entry.Attributes, entry.Length);
                     }
                 }
             }
@@ -130,7 +132,7 @@ internal static class FileWalker
         {
             entries = new FileSystemEnumerable<Entry>(
                 directory,
-                static (ref FileSystemEntry e) => new Entry(e.ToFullPath(), e.Attributes, e.IsDirectory),
+                static (ref FileSystemEntry e) => new Entry(e.ToFullPath(), e.Attributes, e.IsDirectory, e.IsDirectory ? 0 : e.Length),
                 ListOptions).GetEnumerator();
             return null;
         }
@@ -145,19 +147,19 @@ internal static class FileWalker
             ? new WalkItem(WalkItemKind.NotScanned, path, reason)
             : new WalkItem(WalkItemKind.Error, path, Error: ex);
 
-    private static WalkItem ClassifyFile(string path, FileAttributes attributes)
+    private static WalkItem ClassifyFile(string path, FileAttributes attributes, long length)
     {
         if ((attributes & CloudOnlyMask) != 0)
         {
             return new WalkItem(WalkItemKind.NotScanned, path, NotScannedReason.CloudOnly);
         }
 
-        if ((attributes & FileAttributes.ReparsePoint) != 0 && IsLink(new Entry(path, attributes, IsDirectory: false)))
+        if ((attributes & FileAttributes.ReparsePoint) != 0 && IsLink(new Entry(path, attributes, IsDirectory: false, length)))
         {
             return new WalkItem(WalkItemKind.LinkSkipped, path);
         }
 
-        return new WalkItem(WalkItemKind.File, path);
+        return new WalkItem(WalkItemKind.File, path, Length: length);
     }
 
     // Junctions and symbolic links have a link target. Other reparse points (OneDrive folders,

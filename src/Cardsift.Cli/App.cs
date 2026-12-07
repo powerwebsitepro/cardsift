@@ -50,6 +50,7 @@ internal static class App
         };
 
         output.WriteLine($"cardsift {Scanner.Version}");
+        output.WriteLine($"Scan started:     {ProgressText.FormatTime(DateTimeOffset.Now)}");
         RunMode mode = runMode ?? NativeMethods.CurrentRunMode();
         if (mode == RunMode.StandardUser)
         {
@@ -89,6 +90,8 @@ internal static class App
         };
 
         output.WriteLine(status);
+        output.WriteLine($"  Started:          {ProgressText.FormatTime(r.Started)}");
+        output.WriteLine($"  Finished:         {ProgressText.FormatTime(r.Finished)} (took {ProgressText.FormatDuration(r.Finished - r.Started)})");
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1})", r.FilesScanned, FormatBytes(r.BytesScanned)));
         output.WriteLine(string.Format(c, "  Card data found:  {0:N0}", r.Findings));
         output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
