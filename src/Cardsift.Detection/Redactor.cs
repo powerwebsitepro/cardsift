@@ -46,7 +46,7 @@ public static class Redactor
                 }
                 else
                 {
-                    cursor = p + 1;
+                    cursor = SymbolMatcher.NextCandidate(s, p);
                 }
             }
 

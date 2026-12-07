@@ -30,6 +30,12 @@ Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are s
 | 2 | Nothing found, but some files couldn't be scanned |
 | 3 | Error |
 
+## Speed
+
+The detector processes about 400 MB/s of typical log text and about 300 MB/s of UTF-16 text on a laptop CPU
+(see [benchmarks](benchmarks/README.md)). A full disk scan is usually limited by the disk and by background mode,
+which keeps the computer responsive. Full-scan times will be added after beta testing.
+
 ## Download and verify
 
 Download `cardsift.exe` and `SHA256SUMS.txt` from the [releases page](https://github.com/powerwebsitepro/cardsift/releases). It's a single file; no installer.

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
 using System.Security.Cryptography;
 
 namespace Cardsift.Detection;
@@ -92,10 +94,10 @@ internal sealed class Lane : IDisposable
             i++;
         }
 
-        for (; i + 1 < chunk.Length; i += 2)
-        {
-            buffer[length++] = SymbolMatcher.ToSymbol(Unit(chunk[i], chunk[i + 1]));
-        }
+        int pairs = (chunk.Length - i) / 2;
+        WideToSymbols(chunk.Slice(i, pairs * 2), buffer.AsSpan(length, pairs));
+        length += pairs;
+        i += pairs * 2;
 
         if (i < chunk.Length)
         {
@@ -106,6 +108,35 @@ internal sealed class Lane : IDisposable
     }
 
     private static int Unit(byte low, byte high) => low | (high << 8);
+
+    /// <summary>
+    /// Turns little-endian 16-bit units into symbols: units below 0x80 keep their value (NUL stays 0),
+    /// everything else becomes <see cref="SymbolMatcher.Other"/>. Uses 128-bit vectors (16 units at a time).
+    /// </summary>
+    internal static void WideToSymbols(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        int count = source.Length / 2;
+        int k = 0;
+        if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        {
+            Vector128<ushort> limit = Vector128.Create((ushort)0x80);
+            ref byte src = ref MemoryMarshal.GetReference(source);
+            ref byte dst = ref MemoryMarshal.GetReference(destination);
+            for (; k + 16 <= count; k += 16)
+            {
+                Vector128<ushort> a = Vector128.LoadUnsafe(ref src, (nuint)(k * 2)).AsUInt16();
+                Vector128<ushort> b = Vector128.LoadUnsafe(ref src, (nuint)((k * 2) + 16)).AsUInt16();
+                a = Vector128.ConditionalSelect(Vector128.LessThan(a, limit), a, limit);
+                b = Vector128.ConditionalSelect(Vector128.LessThan(b, limit), b, limit);
+                Vector128.Narrow(a, b).StoreUnsafe(ref dst, (nuint)k);
+            }
+        }
+
+        for (; k < count; k++)
+        {
+            destination[k] = SymbolMatcher.ToSymbol(Unit(source[2 * k], source[(2 * k) + 1]));
+        }
+    }
 
     /// <summary>Matches everything that can be decided now; with <paramref name="final"/> the input has ended.</summary>
     public void Process(bool final, List<Finding> output)
@@ -154,7 +185,7 @@ internal sealed class Lane : IDisposable
             }
             else
             {
-                _cursor = p + 1;
+                _cursor = SymbolMatcher.NextCandidate(s, p);
             }
         }
 

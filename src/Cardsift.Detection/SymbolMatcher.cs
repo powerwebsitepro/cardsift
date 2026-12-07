@@ -71,8 +71,40 @@ internal static class SymbolMatcher
             (byte)'%' => p + 1 < s.Length && s[p + 1] == 'B' && TryTrack1(s, p, p + 2, out match),
             (byte)';' => TryTrack2(s, p, p + 1, out match),
             (byte)'B' => leftBoundary && TryTrack1(s, p, p + 1, out match),
-            _ => leftBoundary && IsDigit(c) && (TryTrack2(s, p, p, out match) || TryPan(s, p, out match)),
+            _ => leftBoundary && IsDigit(c) && CouldStartNumber(s, p)
+                && (TryTrack2(s, p, p, out match) || TryPan(s, p, out match)),
         };
+    }
+
+    /// <summary>
+    /// Cheap filter: a card number starts with at least 12 digits in a row, or with a group of 4 digits
+    /// followed by a space or dash. Most digit runs in real files (dates, times, amounts) fail this.
+    /// </summary>
+    private static bool CouldStartNumber(ReadOnlySpan<byte> s, int p)
+    {
+        int limit = Math.Min(s.Length - p, PanValidator.MinLength);
+        int run = s.Slice(p, limit).IndexOfAnyExceptInRange((byte)'0', (byte)'9');
+        if (run < 0)
+        {
+            return true; // 12 digits, or the input ends inside the run
+        }
+
+        return run == 4 && p + run < s.Length && s[p + run] is (byte)' ' or (byte)'-';
+    }
+
+    /// <summary>
+    /// Where to look next after no match at <paramref name="p"/>. Digits that follow a digit can't start a
+    /// match (no left boundary), so a whole digit run is skipped at once.
+    /// </summary>
+    public static int NextCandidate(ReadOnlySpan<byte> s, int p)
+    {
+        if (!IsDigit(s[p]))
+        {
+            return p + 1;
+        }
+
+        int run = s[(p + 1)..].IndexOfAnyExceptInRange((byte)'0', (byte)'9');
+        return run < 0 ? s.Length : p + 1 + run;
     }
 
     // [%]B PAN ^ NAME ^ YYMM SSS discretionary [?]   — i points at the first PAN digit.
