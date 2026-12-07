@@ -30,7 +30,7 @@ internal sealed class ReportWriter : IDisposable
     {
         j.WriteString("tool", "cardsift");
         j.WriteString("version", version);
-        j.WriteString("started", started.ToUniversalTime());
+        j.WriteString("started", started.ToLocalTime()); // local time with its offset, e.g. 2026-12-06T21:40:12-05:00
         j.WriteString("run_mode", runMode == RunMode.Administrator ? "administrator" : "standard_user");
         WriteArray(j, "targets", targets);
         WriteArray(j, "exclusions", exclusions);
@@ -39,7 +39,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("last_access_updates", lastAccessUpdates);
     });
 
-    public void WriteFinding(string path, Finding finding) => Record("finding", j =>
+    public void WriteFinding(string path, Finding finding, FileDetails details) => Record("finding", j =>
     {
         j.WriteString("level", "");
         j.WriteString("kind", finding.Kind.ToReportName());
@@ -56,6 +56,25 @@ internal sealed class ReportWriter : IDisposable
         }
 
         j.WriteString("encoding", finding.Encoding.ToReportName());
+        if (details.Modified is DateTimeOffset modified)
+        {
+            j.WriteString("modified", modified);
+        }
+        else
+        {
+            j.WriteNull("modified");
+        }
+
+        if (details.Size is long size)
+        {
+            j.WriteNumber("size", size);
+        }
+        else
+        {
+            j.WriteNull("size");
+        }
+
+        j.WriteString("owner", details.Owner); // null when it can't be read
     });
 
     public void WriteNotScanned(string path, NotScannedReason reason) => Record("not_scanned", j =>
@@ -73,7 +92,7 @@ internal sealed class ReportWriter : IDisposable
 
     public void WriteSummary(DateTimeOffset ended, ScanResult result) => Record("summary", j =>
     {
-        j.WriteString("ended", ended.ToUniversalTime());
+        j.WriteString("ended", ended.ToLocalTime());
         j.WriteString("status", result.Status.ToString().ToLowerInvariant());
         j.WriteNumber("files_scanned", result.FilesScanned);
         j.WriteNumber("bytes_scanned", result.BytesScanned);
