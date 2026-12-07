@@ -171,6 +171,12 @@ public static class Scanner
             first ??= f;
         }, cancellation);
 
+        if (outcome.IsImage)
+        {
+            result.ImagesSkipped++;
+            return;
+        }
+
         if (first is not null)
         {
             result.FilesWithFindings++;
