@@ -11,6 +11,7 @@ on:
       - ".github/workflows/nightly.yml"
       - "tests/Cardsift.Detection.Fuzz/**"
       - ".config/dotnet-tools.json"
+      - "stryker-config.json"
 
 permissions:
   contents: read
