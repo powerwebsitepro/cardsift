@@ -43,17 +43,9 @@ public class MemoryLockTests
                 start.SignalAndWait();
                 scanners[i] = new FileScanner();
             });
-            try
-            {
-                Assert.All(scanners, s => Assert.True(s.LockedInMemory));
-            }
-            finally
-            {
-                foreach (FileScanner s in scanners)
-                {
-                    s.Dispose();
-                }
-            }
+            bool[] locked = [.. scanners.Select(s => s.LockedInMemory)];
+            Array.ForEach(scanners, s => s.Dispose()); // before asserting, so a failure doesn't leave buffers locked
+            Assert.All(locked, Assert.True);
         }
     }
 
