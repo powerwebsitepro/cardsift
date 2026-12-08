@@ -27,4 +27,45 @@ public class MemoryLockTests
         using var fourth = new FileScanner();
         Assert.All(new[] { first, second, third, fourth }, s => Assert.True(s.LockedInMemory));
     }
+
+    [Fact]
+    public void Scanners_created_on_many_threads_at_once_all_lock_their_buffers()
+    {
+        // Each thread reads and raises the working set minimum; without one lock around that, two threads could
+        // raise it by one buffer between them and one VirtualLock would fail (seen as a flaky test).
+        const int Threads = 12;
+        for (int round = 0; round < 5; round++)
+        {
+            var scanners = new FileScanner[Threads];
+            using var start = new Barrier(Threads);
+            Parallel.For(0, Threads, new ParallelOptions { MaxDegreeOfParallelism = Threads }, i =>
+            {
+                start.SignalAndWait();
+                scanners[i] = new FileScanner();
+            });
+            bool[] locked = [.. scanners.Select(s => s.LockedInMemory)];
+            Array.ForEach(scanners, s => s.Dispose()); // before asserting, so a failure doesn't leave buffers locked
+            Assert.All(locked, Assert.True);
+        }
+    }
+
+    [Fact]
+    public void Unlocking_gives_the_working_set_room_back()
+    {
+        IntPtr process = NativeMethods.GetCurrentProcessHandle();
+        for (int i = 0; i < 3; i++)
+        {
+            new FileScanner().Dispose(); // warm up
+        }
+
+        Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint before, out _));
+        for (int i = 0; i < 50; i++)
+        {
+            new FileScanner().Dispose();
+        }
+
+        Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint after, out _));
+        // Other tests lock buffers in parallel, so allow for a few of theirs; 50 leaked buffers would be 50+ MB.
+        Assert.True(after < before + (16u * 1024 * 1024), $"{before} -> {after}");
+    }
 }
