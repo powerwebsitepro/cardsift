@@ -12,7 +12,7 @@ namespace Cardsift.Detection.Tests;
 public partial class ReferenceTests
 {
     // Not joined to a letter, digit or underscore, and not part of a decimal (digit-dot before, or dot-digit after).
-    [GeneratedRegex(@"(?<![A-Za-z0-9_])(?<![0-9]\.)[0-9]{12,19}(?![A-Za-z0-9_])(?!\.[0-9])")]
+    [GeneratedRegex(@"(?<![A-Za-z0-9_])(?<![0-9+,\[(=: \t-]\.)[0-9]{12,19}(?![A-Za-z0-9_])(?!\.[0-9])")]
     private static partial Regex PlainNumber();
 
     private static List<(long Offset, string Masked)> Reference(string text) =>

@@ -55,8 +55,13 @@ internal static class SymbolMatcher
     /// <summary>
     /// True when the digits at <paramref name="p"/> are the fraction part of a decimal number, as in
     /// <c>-0.4111111111111111</c>: model weights, coordinates and measurements are full of these.
+    /// Minified code drops the leading zero (<c>[-.4111111111111111,.5]</c>), so a dot after a sign, comma,
+    /// bracket, <c>=</c>, <c>:</c> or a space counts too. A dot after a letter (<c>no.</c>) or another dot
+    /// (<c>...</c>) doesn't.
     /// </summary>
-    private static bool AfterDecimalPoint(ReadOnlySpan<byte> s, int p) => p >= 2 && s[p - 1] == '.' && IsDigit(s[p - 2]);
+    private static bool AfterDecimalPoint(ReadOnlySpan<byte> s, int p) =>
+        p >= 2 && s[p - 1] == '.' && (IsDigit(s[p - 2]) || s[p - 2] is (byte)'-' or (byte)'+' or (byte)',' or (byte)'['
+            or (byte)'(' or (byte)'=' or (byte)':' or (byte)' ' or (byte)'\t');
 
     /// <summary>True when the digits ending at <paramref name="end"/> are the whole part of a decimal, as in <c>4111111111111111.25</c>.</summary>
     private static bool BeforeDecimalPoint(ReadOnlySpan<byte> s, int end) => end + 1 < s.Length && s[end] == '.' && IsDigit(s[end + 1]);
