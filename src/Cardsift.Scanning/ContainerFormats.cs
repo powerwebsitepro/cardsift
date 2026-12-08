@@ -1,29 +1,38 @@
 namespace Cardsift.Scanning;
 
 /// <summary>
-/// Recognizes compressed and container formats by their first bytes. Their raw bytes are still scanned,
-/// but content inside them is not opened in the MVP, so they are reported as not scanned.
+/// Recognizes compressed archives and other containers by their first bytes. Files inside them are not opened
+/// in phase 1, so they are listed in the report as not scanned (<c>container</c>).
 /// </summary>
+/// <remarks>
+/// Archives (ZIP and the formats built on it, gzip, 7z, RAR, bzip2, xz, zstd, CAB) are skipped after the first
+/// read: their compressed bytes hold no readable card numbers, only false positives. PDF is still scanned raw,
+/// because some PDFs store their text uncompressed. tar is not an archive here: it stores files byte for byte,
+/// so scanning it raw finds card numbers in the files inside.
+/// </remarks>
 internal static class ContainerFormats
 {
-    private static readonly byte[][] Signatures =
+    private static readonly byte[][] ArchiveSignatures =
     [
-        "PK\u0003\u0004"u8.ToArray(),          // ZIP, DOCX, XLSX, PPTX, JAR, ...
-        "PK\u0005\u0006"u8.ToArray(),          // empty ZIP
-        "PK\u0007\u0008"u8.ToArray(),          // spanned ZIP
-        [0x1F, 0x8B],                          // gzip
-        [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C],  // 7z
-        "Rar!\u001A\u0007"u8.ToArray(),        // RAR
-        "BZh"u8.ToArray(),                     // bzip2
-        [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00],  // xz
-        [0x28, 0xB5, 0x2F, 0xFD],              // zstd
-        "MSCF"u8.ToArray(),                    // CAB
-        "%PDF-"u8.ToArray(),                   // PDF (streams are usually compressed)
+        "PK\u0003\u0004"u8.ToArray(),                               // ZIP, DOCX, XLSX, PPTX, JAR, APK, ...
+        "PK\u0005\u0006"u8.ToArray(),                               // empty ZIP
+        "PK\u0007\u0008"u8.ToArray(),                               // spanned ZIP
+        [0x1F, 0x8B, 0x08],                                         // gzip (.gz, .tgz), deflate method
+        [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C],                       // 7z
+        "Rar!\u001A\u0007"u8.ToArray(),                             // RAR 4 and 5
+        [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00],                       // xz (.xz, .txz)
+        [0x28, 0xB5, 0x2F, 0xFD],                                   // zstd
+        [.. "MSCF"u8, 0x00, 0x00, 0x00, 0x00],                      // CAB: signature, then a reserved 0
     ];
 
-    public static bool IsContainer(ReadOnlySpan<byte> start)
+    // bzip2: "BZh", a block size digit, then the block magic (pi) or, for an empty stream, the end magic (sqrt pi).
+    private static readonly byte[] BzipBlock = [0x31, 0x41, 0x59, 0x26, 0x53, 0x59];
+    private static readonly byte[] BzipEnd = [0x17, 0x72, 0x45, 0x38, 0x50, 0x90];
+
+    /// <summary>True for compressed archives, which are skipped after the first read.</summary>
+    public static bool IsArchive(ReadOnlySpan<byte> start)
     {
-        foreach (byte[] signature in Signatures)
+        foreach (byte[] signature in ArchiveSignatures)
         {
             if (start.StartsWith(signature))
             {
@@ -31,6 +40,16 @@ internal static class ContainerFormats
             }
         }
 
-        return false;
+        return IsBzip2(start);
     }
+
+    /// <summary>True for PDF, which is scanned raw but listed as a container (its streams are usually compressed).</summary>
+    public static bool IsPdf(ReadOnlySpan<byte> start) => start.StartsWith("%PDF-"u8);
+
+    /// <summary>True for any format whose contents aren't opened: an archive or a PDF.</summary>
+    public static bool IsContainer(ReadOnlySpan<byte> start) => IsArchive(start) || IsPdf(start);
+
+    private static bool IsBzip2(ReadOnlySpan<byte> s) =>
+        s.Length >= 10 && s.StartsWith("BZh"u8) && s[3] is >= (byte)'1' and <= (byte)'9'
+        && (s.Slice(4, 6).SequenceEqual(BzipBlock) || s.Slice(4, 6).SequenceEqual(BzipEnd));
 }

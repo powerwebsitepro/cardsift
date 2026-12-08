@@ -47,6 +47,7 @@ public class RulesTests
     [InlineData(new byte[] { 0x25, 0x50, 0x44, 0x46, 0x2D, 0x31 }, true)]
     [InlineData(new byte[] { 0x68, 0x65, 0x6C, 0x6C, 0x6F }, false)]
     [InlineData(new byte[] { 0x50, 0x4B }, false)]
+    [InlineData(new byte[] { 0x1F, 0x8B }, false)]
     public void Container_signatures(byte[] start, bool expected)
     {
         Assert.Equal(expected, ContainerFormats.IsContainer(start));
