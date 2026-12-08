@@ -103,7 +103,7 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 
 ## Design
 
-See [docs/design.md](docs/design.md).
+See [docs/design.md](docs/design.md). Testing a beta on your own computer: [docs/beta-testing.md](docs/beta-testing.md).
 
 ## License
 

@@ -259,7 +259,7 @@ Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNER
 
 1. All automated tests pass, including chunk boundaries, UTF-8/UTF-16 equivalence, generated cases and fuzzing.
 2. A test proves no full PAN reaches the report, console or logs.
-3. A full `C:\` scan completes on the owner's PC and one other Windows 10/11 PC; results reviewed, false positives fixed or documented.
+3. A full `C:\` scan completes on the owner's PC and one other Windows 10/11 PC; results reviewed, false positives fixed or documented. Testers follow [beta-testing.md](beta-testing.md).
 4. Speed measured and stated in the README.
 5. README (install, usage, known gaps) and a checksummed or signed release on GitHub.
 6. Real-world scans finish with every `scan_error` fixed or reclassified as expected.
