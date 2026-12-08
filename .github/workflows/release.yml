@@ -91,6 +91,7 @@ jobs:
           if ($code -ne 1) { throw "Expected exit code 1 (card data found), got $code." }
           if (-not ($output -match 'Card data found:\s+2 in 2 files')) { throw "Expected 2 findings in 2 files." }
           if ($output -match '4111111111111111|5500000000000004') { throw "A full card number was printed." }
+          exit 0 # otherwise the step ends with cardsift's exit code 1
 
       - name: Check release notes
         shell: pwsh
