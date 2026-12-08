@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640"><title>cardsift</title>
+<rect width="1280" height="640" fill="#0f766e"/>
+<g transform="translate(80 160) scale(5)">
+  <mask id="s"><rect x="-64" y="-64" width="192" height="192" fill="#fff"/><circle cx="42" cy="40" r="13.5" fill="#000"/></mask>
+  <g fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <g mask="url(#s)">
+      <rect x="5" y="11" width="44" height="30" rx="4"/>
+      <path d="M5 19H49M11 32h4M19 32h4M27 32h4"/>
+    </g>
+    <circle cx="42" cy="40" r="10"/>
+    <path d="M49.5 47.5L57 55M37 40h3M44 40h3"/>
+  </g>
+</g>
+<text x="440" y="320" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="132" font-weight="600">cardsift</text>
+<text x="444" y="392" fill="#ccfbf1" font-family="Segoe UI, system-ui, sans-serif" font-size="34">Finds card numbers and track data on Windows.</text>
+<text x="444" y="440" fill="#ccfbf1" font-family="Segoe UI, system-ui, sans-serif" font-size="34">Read-only. Never shows a full card number.</text>
+</svg>

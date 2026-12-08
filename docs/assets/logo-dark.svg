@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><title>cardsift</title>
+  <mask id="m"><rect x="-64" y="-64" width="192" height="192" fill="#fff"/><circle cx="42" cy="40" r="13.5" fill="#000"/></mask>
+  <g fill="none" stroke="#e6edf3" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <g mask="url(#m)">
+      <rect x="5" y="11" width="44" height="30" rx="4"/>
+      <path d="M5 19H49M11 32h4M19 32h4M27 32h4"/>
+    </g>
+    <circle cx="42" cy="40" r="10"/>
+    <path d="M49.5 47.5L57 55M37 40h3M44 40h3"/>
+  </g>
+</svg>
