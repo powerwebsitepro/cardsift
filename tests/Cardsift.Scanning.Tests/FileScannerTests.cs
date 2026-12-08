@@ -37,6 +37,29 @@ public class FileScannerTests
         Assert.IsType<InvalidOperationException>(r.Error);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Cancellation_and_out_of_memory_are_not_file_errors(bool whileOpening)
+    {
+#pragma warning disable CA2201 // stands in for the runtime running out of memory
+        foreach (Exception ex in new Exception[] { new OperationCanceledException(), new OutOfMemoryException() })
+#pragma warning restore CA2201
+        {
+            using var scanner = whileOpening
+                ? new FileScanner(_ => throw ex)
+                : new FileScanner(_ => new ThrowingStream(ex));
+            Assert.Throws(ex.GetType(), () => scanner.Scan(@"C:\fake.txt", _ => { }, CancellationToken.None));
+        }
+    }
+
+    private sealed class ThrowingStream(Exception ex) : MemoryStream
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw ex;
+
+        public override int Read(Span<byte> buffer) => throw ex;
+    }
+
     [Fact]
     public void Data_from_a_previous_file_never_appears_in_the_next()
     {
