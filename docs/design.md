@@ -289,6 +289,7 @@ Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNER
 | Signed commits required on `main` | Once the AI's commits are signed |
 | Test data details | After code exists |
 | Levels, evidence, false-positive rules | After beta |
+| Numbers that look like card numbers (IDs, barcodes, phone numbers, IBANs…): tests and context rules; see [look-alikes.md](look-alikes.md) | After beta |
 | ZIP, DOCX, XLSX | After MVP |
 | EMV track 2 equivalent | v2 |
 | Other drives, network drives | Later phase |

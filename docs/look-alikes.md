@@ -1,0 +1,48 @@
+# Numbers that look like card numbers
+
+Saved for a later phase (see "Later" in [design.md](design.md)). Nothing here is implemented yet beyond the rules already listed in design.md's Confidence levels.
+
+A number only gets through if two filters let it:
+
+1. **Prefix and length fall in a card range.** For example, Mastercard (51–55, 2221–2720) is 16 digits only, Amex (34, 37) is 15 only, Visa (4) is 13, 16 or 19, Diners (300–305, 36) is 14–19, UnionPay (62) and JCB (3528–3589) are 16–19. The full table is in `PanValidator`.
+2. **Luhn check.** Random digits pass about 1 time in 10; IDs that use Luhn themselves always pass.
+
+## Reported today
+
+| Look-alike | Length | Prefix that matches | Luhn | Rated |
+|---|---|---|---|---|
+| South African ID number | 13 | `4` (born in the 1940s), Visa-13 | Always (it uses Luhn) | low (13 digits) |
+| EAN-13 barcodes (Germany 400–440, Japan 45/49, Russia 46…) | 13 | `4`, Visa-13 | ~10% | low |
+| German phone numbers in international form (`49 15x…`) | 13 | `49`, Visa-13 | ~10% | low |
+| Brazilian company ID (CNPJ), digits only | 14 | `300–305`, `36` (Diners) | ~10% | **high** |
+| GTIN-14 case codes with indicator 3 (`30x…`) | 14 | Diners 300–305 | ~10% | **high** |
+| French IBANs printed in groups (`FR76 3000 6000 0112 3456 7890 189`) | 16 in groups of 4 | `3000…`, Diners | ~10% | low with the list rule (PR #38), high without it |
+| Chinese resident ID (Gansu `62…`, Jiangxi `36…`) | 18 | UnionPay 62, Diners 36 | ~10% | low (18 digits) |
+| 64-bit IDs or hashes printed as decimals | 19 | `4` (Visa-19), `62`, `36`, `3528–3589` | ~10% | low (19 digits) |
+| Random 16-digit database IDs, order and account numbers | 16 | `4`, `51–55`, `62`, `65`… | ~10% | **high** |
+| US bank account numbers (8–17 digits) | 16 | any card prefix | ~10% | **high** |
+| Mobile subscriber IDs (IMSI) with Caribbean country codes 34x/37x | 15 | Amex 34/37 | ~10% | **high** (rare) |
+| Network tokens (Apple Pay and Google Pay device numbers) | 16–19 | real card ranges | Always | high: indistinguishable from real cards by design |
+| Merchant IDs that are 16 digits starting 51–55, or 15 digits starting 34/37 | 16 / 15 | Mastercard / Amex | ~10% | **high**; no processor known to issue these |
+
+## Already rejected
+
+- **15-digit merchant IDs starting 518**: wrong length for Mastercard (16 only). Merchant IDs are 15 characters because of ISO 8583 field 42 (card acceptor ID); terminal IDs (field 41) are 8.
+- **IMEI** (15 digits, Luhn): prefixes 35, 86, 01, 99; the only 15-digit range is Amex 34/37.
+- **SIM card number (ICCID)** (19–20 digits, starts 89, Luhn): 89 isn't a card range.
+- **ACH trace numbers** (15 digits): start with a routing-number prefix (00–12, 21–32…), never 34 or 37.
+- **Timestamps**: Unix ms/µs/ns start with 17; .NET ticks (`639…`) and Windows file times (`134…`) aren't card ranges.
+- **Fuel, fleet, healthcare and private-label gift cards**: ISO industry digits 7 and 8, and most of 60xx and 63xx, are outside the table.
+- **USPS tracking numbers** (20–22 digits) and **dispute reference numbers (ARN)** (23 digits): too long; a longer run of digits is never split.
+- **Compact IBANs** (`FR7630006…`): joined to letters.
+- **Amazon order numbers**: grouped 3-7-7, not a card grouping.
+- **Italian VAT and certificate IDs** (`VATIT-…`): rated low by the hyphen rule.
+
+## Need real samples to judge
+
+Visa transaction IDs (15 digits), Amex and Discover network reference IDs (15 digits), and store gift cards in the UnionPay or Discover ranges. Masked examples (first 6 and last 4 digits) would settle their prefixes.
+
+## Ideas for that phase
+
+- Regression tests with generated values for each row, so a later change can't silently re-rate them.
+- The rows still rated **high** (14-digit CNPJ and GTIN-14, random 16-digit IDs, bank account numbers) have no pattern that separates them from real cards. Options are context words near the number (`CNPJ`, `GTIN`, `account`), which design.md lists under "Levels, evidence, false-positive rules: After beta".
