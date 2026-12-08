@@ -17,23 +17,54 @@ internal static class MemoryLock
     // Room for the pages the buffer may straddle and for the locking bookkeeping itself.
     private const int Slack = 64 * 1024;
 
+    // Reading the working set limits and raising them must happen as one step: two threads doing it at once
+    // would both start from the same minimum, raise it by one buffer instead of two, and one lock would fail.
+    private static readonly Lock Gate = new();
+
     /// <summary>Locks a pinned buffer in RAM. Returns false if Windows refuses.</summary>
     public static bool TryLock(byte[] pinnedBuffer)
     {
         IntPtr process = NativeMethods.GetCurrentProcessHandle();
         nuint size = (nuint)pinnedBuffer.Length;
-        if (!NativeMethods.GetProcessWorkingSetSize(process, out nuint min, out nuint max)
-            || !NativeMethods.SetProcessWorkingSetSize(process, min + size + Slack, Math.Max(max, min + size + Slack) + size + Slack))
+        lock (Gate)
         {
+            if (!NativeMethods.GetProcessWorkingSetSize(process, out nuint min, out nuint max)
+                || !NativeMethods.SetProcessWorkingSetSize(process, min + size + Slack, Math.Max(max, min + size + Slack) + size + Slack))
+            {
+                return false;
+            }
+
+            if (NativeMethods.VirtualLock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), size))
+            {
+                return true;
+            }
+
+            _ = ShrinkMinimum(process, size); // give the room back
             return false;
         }
-
-        return NativeMethods.VirtualLock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), size);
     }
 
     /// <summary>Undoes <see cref="TryLock"/>. Returns false if the buffer wasn't locked.</summary>
-    public static bool Unlock(byte[] pinnedBuffer) =>
-        NativeMethods.VirtualUnlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), (nuint)pinnedBuffer.Length);
+    public static bool Unlock(byte[] pinnedBuffer)
+    {
+        nuint size = (nuint)pinnedBuffer.Length;
+        lock (Gate)
+        {
+            if (!NativeMethods.VirtualUnlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), size))
+            {
+                return false;
+            }
+
+            _ = ShrinkMinimum(NativeMethods.GetCurrentProcessHandle(), size);
+            return true;
+        }
+    }
+
+    // Lowers the minimum working set by what TryLock added, so creating many scanners doesn't keep raising it.
+    private static bool ShrinkMinimum(IntPtr process, nuint size) =>
+        NativeMethods.GetProcessWorkingSetSize(process, out nuint min, out nuint max)
+        && min > size + Slack
+        && NativeMethods.SetProcessWorkingSetSize(process, min - size - Slack, max);
 }
 
 internal static partial class NativeMethods
