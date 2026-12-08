@@ -154,32 +154,55 @@ internal static class FileWalker
             return new WalkItem(WalkItemKind.NotScanned, path, NotScannedReason.CloudOnly);
         }
 
-        if ((attributes & FileAttributes.ReparsePoint) != 0 && IsLink(new Entry(path, attributes, IsDirectory: false, length)))
+        switch (ReparseKindOf(new Entry(path, attributes, IsDirectory: false, length)))
         {
-            return new WalkItem(WalkItemKind.LinkSkipped, path);
+            case ReparseKind.Link:
+                return new WalkItem(WalkItemKind.LinkSkipped, path);
+            case ReparseKind.Socket:
+                return new WalkItem(WalkItemKind.NotScanned, path, NotScannedReason.Socket);
         }
 
         return new WalkItem(WalkItemKind.File, path, Length: length);
     }
 
-    // Junctions and symbolic links have a link target. App execution aliases (the .exe files in
-    // %LOCALAPPDATA%\Microsoft\WindowsApps) are links to installed apps that can't be opened as files.
-    // Other reparse points (OneDrive folders, deduplicated files) are scanned normally.
-    private static bool IsLink(Entry entry)
+    private static bool IsLink(Entry entry) => ReparseKindOf(entry) == ReparseKind.Link;
+
+    private enum ReparseKind
+    {
+        /// <summary>Not a reparse point, or one whose contents are read normally (OneDrive folders, deduplicated files).</summary>
+        Plain,
+        /// <summary>Not followed: a junction or symbolic link (they have a link target), or an app execution alias
+        /// (the .exe files in %LOCALAPPDATA%\Microsoft\WindowsApps, links to installed apps that can't be opened as files).</summary>
+        Link,
+        /// <summary>A Unix domain socket: nothing to read, and opening it fails.</summary>
+        Socket,
+    }
+
+    private static ReparseKind ReparseKindOf(Entry entry)
     {
         if ((entry.Attributes & FileAttributes.ReparsePoint) == 0)
         {
-            return false;
+            return ReparseKind.Plain;
         }
 
         try
         {
             FileSystemInfo info = entry.IsDirectory ? new DirectoryInfo(entry.Path) : new FileInfo(entry.Path);
-            return info.LinkTarget is not null || NativeMethods.ReparseTag(entry.Path) == NativeMethods.ReparseTagAppExecLink;
+            if (info.LinkTarget is not null)
+            {
+                return ReparseKind.Link;
+            }
+
+            return NativeMethods.ReparseTag(entry.Path) switch
+            {
+                NativeMethods.ReparseTagAppExecLink => ReparseKind.Link,
+                NativeMethods.ReparseTagAfUnix => ReparseKind.Socket,
+                _ => ReparseKind.Plain,
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return true; // can't tell; don't follow
+            return ReparseKind.Link; // can't tell; don't follow
         }
     }
 }

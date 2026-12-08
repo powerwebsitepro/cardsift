@@ -142,6 +142,9 @@ public sealed class ScanResult
     /// <summary>Image files (JPEG, PNG, ...) recognized by their first bytes and not scanned. Counted, not listed.</summary>
     public long ImagesSkipped { get; set; }
 
+    /// <summary>Video files (MP4, MKV, AVI, ...) recognized by their first bytes and not scanned. Counted, not listed.</summary>
+    public long VideosSkipped { get; set; }
+
     /// <summary>Time the scan spent paused; included in the time from start to finish.</summary>
     public TimeSpan PausedTime { get; set; }
 

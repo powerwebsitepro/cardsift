@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+
 namespace Cardsift.Scanning.Tests;
 
 public class ReparsePointTests
@@ -61,5 +63,53 @@ public class ReparsePointTests
         Assert.Equal(ScanStatus.Complete, r.Status);
         Assert.True(r.LinksSkipped > 0);
         Assert.DoesNotContain("read_error", File.ReadAllText(r.ReportPath), StringComparison.Ordinal);
+    }
+
+    // Binding a Unix domain socket creates its file (reparse tag AF_UNIX). .NET deletes the file when the
+    // socket closes, so keep the socket until the test ends.
+    private static Socket Listen(string path)
+    {
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        socket.Bind(new UnixDomainSocketEndPoint(path));
+        return socket;
+    }
+
+    [Fact]
+    public void Unix_domain_sockets_are_not_scanned_with_reason_socket()
+    {
+        using var t = new TempFolder();
+        string socket = Path.Join(t.Data, "service.sock");
+        using Socket listener = Listen(socket);
+        t.Write("a.txt", TestCards.Visa);
+        Assert.Equal(NativeMethods.ReparseTagAfUnix, NativeMethods.ReparseTag(socket));
+
+        WalkItem item = Assert.Single(FileWalker.Walk([t.Data], []), i => i.Path == socket);
+        Assert.Equal(WalkItemKind.NotScanned, item.Kind);
+        Assert.Equal(NotScannedReason.Socket, item.Reason);
+        Assert.Equal("socket", NotScannedReason.Socket.ToReportName());
+
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.StandardUser,
+            BackupRightsOverride = false,
+        }, null, CancellationToken.None);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(1, r.Findings);
+        string report = File.ReadAllText(r.ReportPath);
+        Assert.Contains("\"reason\":\"socket\"", report, StringComparison.Ordinal);
+        Assert.DoesNotContain("read_error", report, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_socket_given_as_a_target_is_not_scanned_with_reason_socket()
+    {
+        using var t = new TempFolder();
+        string socket = Path.Join(t.Data, "s.sock");
+        using Socket listener = Listen(socket);
+        WalkItem item = Assert.Single(FileWalker.Walk([socket], []));
+        Assert.Equal(NotScannedReason.Socket, item.Reason);
     }
 }

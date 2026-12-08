@@ -76,6 +76,7 @@ public class CliTests
             Assert.Contains("Scan started:", text, StringComparison.Ordinal);
             Assert.Contains("Run as:           standard user (limited scan", text, StringComparison.Ordinal);
             Assert.Contains("Images:           0 (", text, StringComparison.Ordinal);
+            Assert.Contains("Videos:           0 (", text, StringComparison.Ordinal);
             Assert.Matches(@"Finished: +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(took \d+ s\)", text);
             Assert.DoesNotContain(Visa, text, StringComparison.Ordinal);
         }
