@@ -19,6 +19,15 @@ internal static partial class NativeMethods
     /// </summary>
     public static bool EnterBackgroundMode() => SetPriorityClass(GetCurrentProcess(), ProcessModeBackgroundBegin);
 
+    // ---- Sleep (see KeepAwake) ----
+
+    public const uint EsContinuous = 0x80000000;
+    public const uint EsSystemRequired = 0x00000001;
+
+    /// <summary>Sets the calling thread's execution state; returns the previous state, or 0 on failure.</summary>
+    [LibraryImport("kernel32.dll")]
+    public static partial uint SetThreadExecutionState(uint flags);
+
     /// <summary>True when the process runs with an elevated administrator token.</summary>
     public static RunMode CurrentRunMode()
     {

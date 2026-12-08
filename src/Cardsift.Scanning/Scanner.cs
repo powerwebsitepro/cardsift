@@ -76,6 +76,7 @@ public static class Scanner
         var result = new ScanResult { ReportPath = reportStream.Name, LogPath = logStream.Name, RunMode = runMode, Started = started };
         using var report = new ReportWriter(reportStream);
         using var log = new ScanLog(logStream, Path.GetFileName(logStream.Name));
+        using var awake = KeepAwake.Start();
         using BackupRights? backupRights = (options.BackupRightsOverride ?? runMode == RunMode.Administrator)
             ? BackupRights.TryEnable()
             : null;
@@ -93,7 +94,7 @@ public static class Scanner
         try
         {
             bool background = options.BackgroundMode && NativeMethods.EnterBackgroundMode();
-            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffer excluded {fileScanner.ExcludedFromCrashDumps}. Page file: read buffer locked in RAM {fileScanner.LockedInMemory}");
+            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffer excluded {fileScanner.ExcludedFromCrashDumps}. Page file: read buffer locked in RAM {fileScanner.LockedInMemory}. Idle sleep held off {awake.Active}");
             if (CrashDumps.DotNetDumpSetting() is { } dumpVariable)
             {
                 log.Write($"Warning: {dumpVariable}=1 turns on .NET crash dumps; a crash could write file contents to disk.");

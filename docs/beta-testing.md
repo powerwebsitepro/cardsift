@@ -29,7 +29,7 @@ Thanks for testing cardsift on your computer. A full scan of `C:\` takes a few h
    .\cardsift.exe
    ```
 
-3. Leave the window open. Keep using the computer as normal; cardsift runs at low priority. If you need the disk for a while, press **P** to pause and **P** again to resume. **Ctrl+C** stops the scan early and still writes a summary.
+3. Leave the window open. Keep using the computer as normal; cardsift runs at low priority. It keeps Windows from sleeping while idle, so you can leave it overnight; on a laptop, keep it plugged in and the lid open. If you need the disk for a while, press **P** to pause and **P** again to resume. **Ctrl+C** stops the scan early and still writes a summary.
 4. At the end, cardsift prints a summary. Take a screenshot of it, or copy the text.
 
 ## 3. Collect the results

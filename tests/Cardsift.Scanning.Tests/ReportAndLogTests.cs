@@ -198,6 +198,7 @@ public class ReportAndLogTests
         Assert.All(lines, l => Assert.Matches(@"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} [+-]\d\d:\d\d \S", l));
         string log = string.Join('\n', lines);
         Assert.Contains("Crash dumps: heap left out", log, StringComparison.Ordinal);
+        Assert.Contains("Idle sleep held off True", log, StringComparison.Ordinal);
         Assert.Contains($"cardsift {Scanner.Version} started; run mode StandardUser; background mode False; backup rights False",
             log, StringComparison.Ordinal);
         Assert.Contains("Finished: Complete; files 1; findings 0", log, StringComparison.Ordinal);
