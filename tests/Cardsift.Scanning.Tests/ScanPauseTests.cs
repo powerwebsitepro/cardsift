@@ -69,6 +69,7 @@ public class ScanPauseTests
         Assert.True(r.PausedTime >= TimeSpan.FromSeconds(1), r.PausedTime.ToString());
         JsonElement summary = JsonElement.Parse(File.ReadAllLines(r.ReportPath)[^1]);
         Assert.True(summary.GetProperty("paused_seconds").GetInt64() >= 1);
+        Assert.True(summary.GetProperty("active_seconds").GetInt64() >= 0);
         Assert.Matches(@"; paused [1-9]\d* s", File.ReadAllText(r.LogPath));
     }
 

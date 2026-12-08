@@ -145,6 +145,12 @@ public sealed class ScanResult
     /// <summary>Time the scan spent paused; included in the time from start to finish.</summary>
     public TimeSpan PausedTime { get; set; }
 
+    /// <summary>Time spent scanning: from start to finish, less the time paused.</summary>
+    public TimeSpan ActiveTime => Finished - Started - PausedTime is { Ticks: > 0 } active ? active : TimeSpan.Zero;
+
+    /// <summary>Average bytes read per second of <see cref="ActiveTime"/>; 0 when the scan took under a second.</summary>
+    public double BytesPerSecond => ActiveTime.TotalSeconds >= 1 ? BytesScanned / ActiveTime.TotalSeconds : 0;
+
     /// <summary>Process exit code: 0 clean, 1 found, 2 clean but incomplete, 3 error.</summary>
     public int ExitCode => Status == ScanStatus.Failed ? ExitCodes.Error
         : Findings > 0 ? ExitCodes.Found
