@@ -86,6 +86,12 @@ public class ConfidenceTests
         Assert.Equal(Confidence.Low, Assert.Single(DetectionSession.Scan(Encoding.Unicode.GetBytes($"x {prefix}{Generated("4", 16)} y"))).Confidence);
     }
 
+    [Fact]
+    public void Hyphenated_word_at_the_start_of_the_input_is_low()
+    {
+        Assert.Equal(Confidence.Low, Single($"x-{Generated("4", 16)}").Confidence);
+    }
+
     [Theory]
     [InlineData("card -")]   // hyphen after a space: a list item or a minus sign, not part of a word
     [InlineData("-")]
@@ -109,6 +115,8 @@ public class ConfidenceTests
     [InlineData("/Certs[{0} 1234]/Encrypt")]   // PDF array of object numbers: a fifth group after
     [InlineData("/Certs[1234 {0}]/Encrypt")]   // and a group before
     [InlineData("ids 1234 {0} 5678")]
+    [InlineData("1234 {0}")]                   // the group before starts the input
+    [InlineData("{0} 1234")]                   // the group after ends the input
     public void Grouped_number_in_a_list_of_four_digit_groups_is_low(string format)
     {
         string number = Grouped(Generated("4", 16));
@@ -131,6 +139,10 @@ public class ConfidenceTests
     [InlineData("card 12345 {0} ok")]
     [InlineData("card {0}\n1234 ok")]      // the next line's number isn't part of the list
     [InlineData("1234\n{0} ok")]
+    [InlineData("card {0} 12ab")]          // four characters that aren't all digits
+    [InlineData("card {0} a234")]
+    [InlineData("card {0} 1a34")]
+    [InlineData("card {0} 123a")]
     public void Grouped_number_next_to_other_numbers_keeps_high(string format)
     {
         string number = Grouped(Generated("4", 16));
