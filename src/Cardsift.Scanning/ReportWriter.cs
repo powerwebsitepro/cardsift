@@ -41,7 +41,7 @@ internal sealed class ReportWriter : IDisposable
 
     public void WriteFinding(string path, Finding finding, FileDetails details) => Record("finding", j =>
     {
-        j.WriteString("level", "");
+        j.WriteString("level", finding.Confidence.ToReportName());
         j.WriteString("kind", finding.Kind.ToReportName());
         j.WriteString("masked", finding.MaskedPan);
         j.WriteString("brand", finding.Brand.ToReportName());
@@ -97,6 +97,11 @@ internal sealed class ReportWriter : IDisposable
         j.WriteNumber("files_scanned", result.FilesScanned);
         j.WriteNumber("bytes_scanned", result.BytesScanned);
         j.WriteNumber("findings", result.Findings);
+        j.WriteStartObject("findings_by_level");
+        j.WriteNumber("high", result.HighConfidenceFindings);
+        j.WriteNumber("low", result.LowConfidenceFindings);
+        j.WriteNumber("test", result.TestNumberFindings);
+        j.WriteEndObject();
         j.WriteNumber("not_scanned", result.NotScanned);
         j.WriteNumber("containers", result.Containers);
         j.WriteNumber("scan_errors", result.ScanErrors);

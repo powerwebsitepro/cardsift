@@ -50,4 +50,8 @@ internal static class TestCards
     public const string Jcb = "3530111333300000";
 
     public static readonly string[] All = [Visa, Amex, Mastercard, Jcb];
+
+    // Generated numbers that pass the card checks but aren't published test numbers, so they rate "high".
+    public const string GeneratedVisa = "4000123456789017";
+    public const string GeneratedMastercard = "5412345678901232";
 }

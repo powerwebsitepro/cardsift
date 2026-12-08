@@ -1,3 +1,5 @@
+using Cardsift.Detection;
+
 namespace Cardsift.Scanning;
 
 /// <summary>What to scan and how.</summary>
@@ -84,11 +86,37 @@ public sealed class ScanResult
     /// <summary>Findings written to the report.</summary>
     public long Findings { get; set; }
 
+    /// <summary>Findings with each confidence level; they add up to <see cref="Findings"/>.</summary>
+    public long HighConfidenceFindings { get; set; }
+
+    /// <summary>Findings in binary data or with an unusual length.</summary>
+    public long LowConfidenceFindings { get; set; }
+
+    /// <summary>Findings of published test numbers.</summary>
+    public long TestNumberFindings { get; set; }
+
     /// <summary>Files with at least one finding.</summary>
     public long FilesWithFindings { get; set; }
 
-    /// <summary>The first <see cref="FindingFilesShown"/> files with findings, in the order found.</summary>
-    public IList<FileWithFindings> FindingFiles { get; } = [];
+    // The first files found at each level; FindingFiles picks from these, best level first.
+    private readonly List<FileWithFindings>[] _filesByLevel = [[], [], []];
+
+    /// <summary>
+    /// Up to <see cref="FindingFilesShown"/> files with findings: files with high-confidence findings first,
+    /// then low, then only test numbers; in the order found within each level.
+    /// </summary>
+    public IReadOnlyList<FileWithFindings> FindingFiles =>
+        [.. _filesByLevel.SelectMany(l => l).Take(FindingFilesShown)];
+
+    /// <summary>Remembers a file with findings, if there's still room for its level.</summary>
+    internal void AddFindingFile(FileWithFindings file)
+    {
+        List<FileWithFindings> list = _filesByLevel[(int)file.Level];
+        if (list.Count < FindingFilesShown)
+        {
+            list.Add(file);
+        }
+    }
 
     /// <summary>How many files with findings <see cref="FindingFiles"/> keeps.</summary>
     public const int FindingFilesShown = 20;
@@ -143,4 +171,6 @@ public static class ExitCodes
 /// <param name="FirstMasked">Masked card number of the first finding.</param>
 /// <param name="FirstLine">Line of the first finding in a text file; <see langword="null"/> for binary files.</param>
 /// <param name="FirstOffset">Byte offset of the first finding.</param>
-public sealed record FileWithFindings(string RedactedPath, long Count, string FirstMasked, long? FirstLine, long FirstOffset);
+/// <param name="Level">The best confidence level among the file's findings; "first" means the first finding at this level.</param>
+public sealed record FileWithFindings(string RedactedPath, long Count, string FirstMasked, long? FirstLine, long FirstOffset,
+    Confidence Level = Confidence.High);

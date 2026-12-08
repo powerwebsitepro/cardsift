@@ -1,3 +1,4 @@
+using Cardsift.Detection;
 using Cardsift.Scanning;
 
 namespace Cardsift.Cli.Tests;
@@ -69,8 +70,8 @@ public class CliTests
                 outputRoot: Path.Join(root, "out"), runMode: RunMode.StandardUser, showProgress: true);
             string text = output.ToString();
             Assert.Equal(1, code);
-            Assert.Contains("Card data found:  1 in 1 file", text, StringComparison.Ordinal);
-            Assert.Contains("411111******1111.txt: 1 (first: 411111******1111, line 1)", text, StringComparison.Ordinal);
+            Assert.Contains("Card data found:  1 in 1 file (1 test number)", text, StringComparison.Ordinal);
+            Assert.Contains("411111******1111.txt: 1 (test numbers, first: 411111******1111, line 1)", text, StringComparison.Ordinal);
             Assert.Contains("Limited scan", text, StringComparison.Ordinal);
             Assert.Contains("Scan started:", text, StringComparison.Ordinal);
             Assert.Matches(@"Finished: +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(took \d+ s\)", text);
@@ -100,8 +101,8 @@ public class CliTests
             App.Run([data, "--fast"], output, TextWriter.Null, CancellationToken.None,
                 outputRoot: Path.Join(root, "out"), runMode: RunMode.StandardUser, showProgress: false);
             string text = output.ToString();
-            Assert.Contains("Card data found:  46 in 23 files", text, StringComparison.Ordinal);
-            Assert.Equal(20, text.Split('\n').Count(l => l.Contains(": 2 (first: 411111******1111, line 1)", StringComparison.Ordinal)));
+            Assert.Contains("Card data found:  46 in 23 files (46 test numbers)", text, StringComparison.Ordinal);
+            Assert.Equal(20, text.Split('\n').Count(l => l.Contains(": 2 (test numbers, first: 411111******1111, line 1)", StringComparison.Ordinal)));
             Assert.Contains("...and 3 more files: see the report", text, StringComparison.Ordinal);
             Assert.DoesNotContain("clean.txt", text, StringComparison.Ordinal);
             Assert.DoesNotContain(Visa, text, StringComparison.Ordinal);
@@ -119,6 +120,24 @@ public class CliTests
             App.FindingLine(new FileWithFindings(@"C:\a.csv", 1234, "411111******1111", 14, 300)));
         Assert.Equal(@"C:\b.bin: 1 (first: 378282*****0005, offset 5,120)",
             App.FindingLine(new FileWithFindings(@"C:\b.bin", 1, "378282*****0005", null, 5120)));
+    }
+
+    [Fact]
+    public void Finding_line_names_low_confidence_and_test_numbers()
+    {
+        Assert.Equal(@"C:\x.iso: 172 (low confidence, first: 649779********8943, offset 5,120)",
+            App.FindingLine(new FileWithFindings(@"C:\x.iso", 172, "649779********8943", null, 5120, Confidence.Low)));
+        Assert.Equal(@"C:\t.cs: 3 (test numbers, first: 411111******1111, line 9)",
+            App.FindingLine(new FileWithFindings(@"C:\t.cs", 3, "411111******1111", 9, 80, Confidence.Test)));
+    }
+
+    [Fact]
+    public void Levels_leave_out_levels_with_no_findings()
+    {
+        var r = new ScanResult { ReportPath = "r", LogPath = "l", HighConfidenceFindings = 12, LowConfidenceFindings = 4100, TestNumberFindings = 1448 };
+        Assert.Equal("12 high confidence, 4,100 low, 1,448 test numbers", App.Levels(r));
+        Assert.Equal("1 test number", App.Levels(new ScanResult { ReportPath = "r", LogPath = "l", TestNumberFindings = 1 }));
+        Assert.Equal("2 low", App.Levels(new ScanResult { ReportPath = "r", LogPath = "l", LowConfidenceFindings = 2 }));
     }
 
     [Theory]

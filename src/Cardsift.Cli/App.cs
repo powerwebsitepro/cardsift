@@ -139,7 +139,8 @@ internal static class App
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1})", r.FilesScanned, FormatBytes(r.BytesScanned)));
         output.WriteLine(r.Findings == 0
             ? "  Card data found:  0"
-            : string.Format(c, "  Card data found:  {0:N0} in {1:N0} {2}", r.Findings, r.FilesWithFindings, r.FilesWithFindings == 1 ? "file" : "files"));
+            : string.Format(c, "  Card data found:  {0:N0} in {1:N0} {2} ({3})", r.Findings, r.FilesWithFindings,
+                r.FilesWithFindings == 1 ? "file" : "files", Levels(r)));
         foreach (FileWithFindings f in r.FindingFiles)
         {
             output.WriteLine("    " + FindingLine(f));
@@ -167,7 +168,36 @@ internal static class App
         string where = f.FirstLine is long line
             ? string.Format(c, "line {0:N0}", line)
             : string.Format(c, "offset {0:N0}", f.FirstOffset);
-        return string.Format(c, "{0}: {1:N0} (first: {2}, {3})", f.RedactedPath, f.Count, f.FirstMasked, where);
+        string level = f.Level switch
+        {
+            Confidence.Low => "low confidence, ",
+            Confidence.Test => "test numbers, ",
+            _ => "",
+        };
+        return string.Format(c, "{0}: {1:N0} ({2}first: {3}, {4})", f.RedactedPath, f.Count, level, f.FirstMasked, where);
+    }
+
+    /// <summary>"12 high confidence, 4,100 low, 1,448 test numbers", leaving out levels with none.</summary>
+    internal static string Levels(ScanResult r)
+    {
+        CultureInfo c = CultureInfo.InvariantCulture;
+        var parts = new List<string>();
+        if (r.HighConfidenceFindings > 0)
+        {
+            parts.Add(string.Format(c, "{0:N0} high confidence", r.HighConfidenceFindings));
+        }
+
+        if (r.LowConfidenceFindings > 0)
+        {
+            parts.Add(string.Format(c, "{0:N0} low", r.LowConfidenceFindings));
+        }
+
+        if (r.TestNumberFindings > 0)
+        {
+            parts.Add(string.Format(c, "{0:N0} test {1}", r.TestNumberFindings, r.TestNumberFindings == 1 ? "number" : "numbers"));
+        }
+
+        return string.Join(", ", parts);
     }
 
     /// <summary>", paused 12 min" when the scan was paused for at least a second, otherwise empty.</summary>

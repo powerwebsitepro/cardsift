@@ -172,8 +172,24 @@ public static class Scanner
             details ??= detailsReader.Read(path);
             report.WriteFinding(path, f, details.Value);
             result.Findings++;
+            switch (f.Confidence)
+            {
+                case Confidence.High:
+                    result.HighConfidenceFindings++;
+                    break;
+                case Confidence.Low:
+                    result.LowConfidenceFindings++;
+                    break;
+                default:
+                    result.TestNumberFindings++;
+                    break;
+            }
+
             count++;
-            first ??= f;
+            if (first is null || f.Confidence < first.Confidence)
+            {
+                first = f; // the first finding at the best level seen so far
+            }
         }, cancellation, pause);
 
         if (outcome.IsImage)
@@ -185,10 +201,8 @@ public static class Scanner
         if (first is not null)
         {
             result.FilesWithFindings++;
-            if (result.FindingFiles.Count < ScanResult.FindingFilesShown)
-            {
-                result.FindingFiles.Add(new FileWithFindings(Redactor.Redact(path), count, first.MaskedPan, first.Line, first.ByteOffset));
-            }
+            result.AddFindingFile(new FileWithFindings(
+                Redactor.Redact(path), count, first.MaskedPan, first.Line, first.ByteOffset, first.Confidence));
         }
 
         result.BytesScanned += outcome.Bytes;

@@ -46,6 +46,18 @@ Sentinels are optional. The PAN inside track data must pass the same checks as a
 
 Two extra checks on track data reduce false positives: the expiry month must be 01–12, and the first digit of the service code must be 1, 2, 5, 6, 7 or 9 (the values the card standards allow). Real cards always pass both. Options considered: checking only the layout — rejected because more random digit strings would be reported as track data.
 
+#### Confidence levels
+
+Owner decision. Every finding gets a level, so real card data stands out from look-alikes:
+
+| Level | Rule |
+|---|---|
+| `test` | The whole number is on a short list of test numbers that card brands and processors (Stripe, Braintree, PayPal, Authorize.net) publish, such as `4111111111111111`. Only numbers known to be published are listed: marking a real card as `test` would hide it. The full number is compared, because a real card can share the first 6 and last 4 digits with a test number. |
+| `low` | Found in binary data (no line number), or 12, 13 or 17–19 digits long. Long database IDs, hashes and random bytes produce most false positives, and real cards rarely have these lengths. |
+| `high` | Everything else: a card number in text, 14–16 digits. |
+
+All levels are reported and count as card data found (exit code 1): a low-confidence finding can still be real, and the exit code must not hide it. Considered: dropping low-confidence findings — rejected for that reason. The first full scan of a developer PC had 5,560 findings; most were in binary caches, ISO files, long IDs and the developer's own test data, which this rule rates `low` or `test`.
+
 ### 2.2 Known gaps (documented in the README)
 
 - **PANs embedded in longer digit runs**, for example fixed-width batch records. These are skipped in v1 because without the record layout almost every long digit run contains a Luhn-valid substring. A later version may detect fixed-width record structure.
@@ -106,10 +118,10 @@ Record types:
 | `type` | When | Main fields |
 |---|---|---|
 | `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `backup_rights`, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
-| `finding` | Each match | `level` (blank in MVP), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
+| `finding` | Each match | `level` (`high` / `low` / `test`, see Confidence levels in 2.1), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
-| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings, not scanned, containers, scan errors, links skipped, images skipped), seconds paused, whether the scan was limited |
+| `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings and `findings_by_level` (`high`, `low`, `test`), not scanned, containers, scan errors, links skipped, images skipped), seconds paused, whether the scan was limited |
 
 A missing `summary` line means the scan was interrupted or crashed.
 
@@ -130,7 +142,7 @@ Track data findings show only the masked PAN, never the name, expiry, service co
 
 ### 3.3 Deferred output features
 
-Levels (`likely` / `possible` / `track_data`), an `evidence` field and false-positive rules will be designed together after beta, using what beta scans show. Also deferred: unique-card counts (HMAC-SHA256 with a per-scan random key, because a plain hash of a PAN can be reversed by brute force), a detailed console view, CSV and HTML reports.
+Confidence levels came early (see 2.1): the first full scan showed findings were unusable without them. Still deferred: an `evidence` field (why a finding got its level) and more false-positive rules, designed with what beta scans show. Also deferred: unique-card counts (HMAC-SHA256 with a per-scan random key, because a plain hash of a PAN can be reversed by brute force), a detailed console view, CSV and HTML reports.
 
 ### 3.4 Exit codes
 
@@ -145,7 +157,7 @@ Levels (`likely` / `possible` / `track_data`), an `evidence` field and false-pos
 
 The start time when the scan begins. While it runs, one line shows the percentage done, the estimated time left and the file being scanned, for example `42% done, about 1 h 5 min left | C:\Users\...`. A short summary at the end: start and finish time and how long the scan took, files scanned, findings, files skipped, report path, and whether the scan was limited (standard user). Never a full card number.
 
-**Where card data was found** (owner decision): below the count, one line per file with findings, in the order found, with the number of findings and the first one's masked number and line (or byte offset for binary files), for example `C:\Users\pat\exports\orders.csv: 2 (first: 411111******1111, line 14)`. At most 20 files, then "...and N more files: see the report". The console shows nothing that isn't already in the report: masked numbers (first 6 and last 4 digits at most, which PCI DSS allows to be displayed) and redacted paths. Console output can end up in terminal history or a scheduled task's log, which reveals where card data is; that is the same information as the report.
+**Where card data was found** (owner decision): the count is followed by the count at each confidence level, for example `Card data found:  4 in 3 files (2 high confidence, 1 low, 1 test number)`. Below it, one line per file with findings: files with high-confidence findings first, then low, then files with only test numbers, in the order found within each level. Each line has the number of findings and the first masked number at the file's best level with its line (or byte offset for binary files), for example `C:\Users\pat\exports\orders.csv: 2 (first: 400012******9017, line 14)` or `C:\x.iso: 172 (low confidence, first: ...)`. At most 20 files, then "...and N more files: see the report". Each level keeps its own first 20 files, so thousands of test numbers found early can't push a real finding off the list. The console shows nothing that isn't already in the report: masked numbers (first 6 and last 4 digits at most, which PCI DSS allows to be displayed) and redacted paths. Console output can end up in terminal history or a scheduled task's log, which reveals where card data is; that is the same information as the report.
 
 **Time left:** a second thread at below-normal priority walks the same targets and exclusions, listing folders only (no file is read), and adds up the size of the files the scan will read. Listing is much faster than reading, so the total is usually known early; until then the line says "estimating time left". Progress is the listed size of the files handled so far (scanned or skipped), and the time left assumes the average speed so far continues. No estimate is shown in the first 30 seconds, and the percentage stops at 99% because files can grow or appear after they were counted. Considered: the drive's used space as the total — rejected because it includes excluded, cloud-only and unreadable files, and doesn't work for folder targets.
 

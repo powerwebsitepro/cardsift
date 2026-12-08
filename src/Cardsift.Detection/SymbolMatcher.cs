@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace Cardsift.Detection;
 
 /// <summary>A match found by <see cref="SymbolMatcher"/>. Start and End are symbol indices (End exclusive).</summary>
-internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan);
+internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false);
 
 /// <summary>
 /// Matches card numbers and track data in a span of "symbols": one byte per character, where ASCII
@@ -205,7 +205,7 @@ internal static class SymbolMatcher
                 return false;
             }
 
-            match = new SymbolMatch(start, j, FindingKind.Track1, brand, PanMasker.Mask(digits[..n]));
+            match = new SymbolMatch(start, j, FindingKind.Track1, brand, PanMasker.Mask(digits[..n]), TestNumbers.Contains(digits[..n]));
             return true;
         }
         finally
@@ -257,7 +257,7 @@ internal static class SymbolMatcher
                 return false;
             }
 
-            match = new SymbolMatch(start, j, FindingKind.Track2, brand, PanMasker.Mask(digits[..n]));
+            match = new SymbolMatch(start, j, FindingKind.Track2, brand, PanMasker.Mask(digits[..n]), TestNumbers.Contains(digits[..n]));
             return true;
         }
         finally
@@ -409,7 +409,7 @@ internal static class SymbolMatcher
     {
         if (PanValidator.TryValidate(digits, out CardBrand brand))
         {
-            match = new SymbolMatch(start, end, FindingKind.Pan, brand, PanMasker.Mask(digits));
+            match = new SymbolMatch(start, end, FindingKind.Pan, brand, PanMasker.Mask(digits), TestNumbers.Contains(digits));
             return true;
         }
 
