@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- cardsift.exe is trimmed; this makes every build warn (and so fail) on code that trimming could break. -->
+    <IsTrimmable>true</IsTrimmable>
     <Description>Streaming detector for payment card numbers (PANs) and magnetic stripe track data. Returns only masked results.</Description>
   </PropertyGroup>
   <ItemGroup>

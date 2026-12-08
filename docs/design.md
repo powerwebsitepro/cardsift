@@ -4,7 +4,7 @@ cardsift is a command-line scanner that finds payment card numbers (PANs) and ma
 
 This document records the design decisions for the first phase, why each was made, the options that were considered and what is planned for later.
 
-Status: **Phase 1, before beta.** Version numbers start at `0.1.0-beta.1`.
+Status: **Phase 1, in beta.** `0.1.0-beta.1` was released on 2026-12-07.
 
 ---
 
@@ -277,7 +277,7 @@ Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNER
 - Started with `README.md`, `LICENSE`, `SECURITY.md`, `.gitignore`, `.editorconfig`; `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` added in phase 1.
 - Third-party runtime packages are allowed; a pull request adding one says which package, why, and who maintains it. Versions are locked with `packages.lock.json`.
 - Semantic versioning: `0.1.0-beta.1` … `0.1.0` (MVP) → `0.2.0` … → `1.0.0`.
-- Releases are built only by GitHub Actions from a tag. Each release has a single self-contained `cardsift.exe` (no installer), `SHA256SUMS.txt`, a GitHub artifact attestation and release notes. Code signing (SignPath) after beta; until then Windows SmartScreen warns.
+- Releases are built only by GitHub Actions from a tag. Each release has a single self-contained `cardsift.exe` (no installer; trimmed, so the parts of .NET it never calls are left out: about 13 MB instead of 74 MB; the release workflow scans a few test files with it, because the tests run untrimmed), `SHA256SUMS.txt`, a GitHub artifact attestation and release notes. Code signing (SignPath) after beta; until then Windows SmartScreen warns.
 
 ---
 
@@ -299,5 +299,4 @@ Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNER
 | NuGet package for `Cardsift.Detection` | Decide later |
 | Aikido Safe Chain | Later |
 | SignPath code signing | After beta |
-| Smaller `cardsift.exe` (trimming; ~73 MB today because the .NET runtime is included) | After beta |
 | USPTO trademark check for the name | Before the first public release |
