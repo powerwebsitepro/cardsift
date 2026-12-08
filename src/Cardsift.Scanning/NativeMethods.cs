@@ -157,7 +157,9 @@ internal static partial class NativeMethods
 
     /// <summary>
     /// The reparse tag of a file or folder (0 when it isn't a reparse point), or <see langword="null"/> when it
-    /// can't be read. Opens the reparse point itself, not its target, and reads attributes only.
+    /// can't be read. Opens the reparse point itself, not its target, and reads attributes only. Some files can't
+    /// be opened even that way (Docker's Unix sockets fail with "The file cannot be accessed by the system"), so
+    /// then the tag is read from the folder listing instead.
     /// </summary>
     public static uint? ReparseTag(string path)
     {
@@ -169,14 +171,44 @@ internal static partial class NativeMethods
             3, // OPEN_EXISTING
             FileFlagOpenReparsePoint | FileFlagBackupSemantics,
             IntPtr.Zero);
-        if (handle.IsInvalid)
+        if (!handle.IsInvalid
+            && GetFileInformationByHandleEx(handle, FileAttributeTagInfoClass, out FileAttributeTagInfo info, (uint)Marshal.SizeOf<FileAttributeTagInfo>()))
+        {
+            return info.ReparseTag;
+        }
+
+        return ReparseTagFromListing(path);
+    }
+
+    private const int FindDataSize = 592;           // WIN32_FIND_DATAW
+    private const int FindDataReserved0 = 36;       // dwReserved0: the reparse tag, when the entry is a reparse point
+    private const uint FileAttributeReparsePoint = 0x400;
+
+    [LibraryImport("kernel32.dll", EntryPoint = "FindFirstFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial IntPtr FindFirstFile(string path, ref byte findData);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FindClose(IntPtr find);
+
+    /// <summary>
+    /// The reparse tag as the folder listing reports it, without opening the file; <see langword="null"/> when the
+    /// file isn't listed.
+    /// </summary>
+    internal static uint? ReparseTagFromListing(string path)
+    {
+        Span<byte> data = stackalloc byte[FindDataSize];
+        IntPtr find = FindFirstFile(BackupRights.ToExtendedPath(path), ref MemoryMarshal.GetReference(data));
+        if (find == new IntPtr(-1))
         {
             return null;
         }
 
-        return GetFileInformationByHandleEx(handle, FileAttributeTagInfoClass, out FileAttributeTagInfo info, (uint)Marshal.SizeOf<FileAttributeTagInfo>())
-            ? info.ReparseTag
-            : null;
+        _ = FindClose(find);
+        uint attributes = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data);
+        return (attributes & FileAttributeReparsePoint) != 0
+            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(data[FindDataReserved0..])
+            : 0;
     }
 
     /// <summary>Opens an existing file for reading with backup semantics; check <c>IsInvalid</c> and the last error.</summary>

@@ -112,4 +112,16 @@ public class ReparsePointTests
         WalkItem item = Assert.Single(FileWalker.Walk([socket], []));
         Assert.Equal(NotScannedReason.Socket, item.Reason);
     }
+
+    [Fact]
+    public void Folder_listing_gives_the_tag_without_opening_the_file()
+    {
+        using var t = new TempFolder();
+        string socket = Path.Join(t.Data, "s.sock");
+        using Socket listener = Listen(socket);
+        Assert.Equal(NativeMethods.ReparseTagAfUnix, NativeMethods.ReparseTagFromListing(socket));
+        Assert.Equal(0u, NativeMethods.ReparseTagFromListing(t.Write("a.txt", "x")));
+        Assert.Equal(0u, NativeMethods.ReparseTagFromListing(t.Data));
+        Assert.Null(NativeMethods.ReparseTagFromListing(Path.Join(t.Data, "missing.txt")));
+    }
 }
