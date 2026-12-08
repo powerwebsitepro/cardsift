@@ -74,6 +74,8 @@ public class CliTests
             Assert.Contains("411111******1111.txt: 1 (test numbers, first: 411111******1111, line 1)", text, StringComparison.Ordinal);
             Assert.Contains("Limited scan", text, StringComparison.Ordinal);
             Assert.Contains("Scan started:", text, StringComparison.Ordinal);
+            Assert.Contains("Run as:           standard user (limited scan", text, StringComparison.Ordinal);
+            Assert.Contains("Images:           0 (", text, StringComparison.Ordinal);
             Assert.Matches(@"Finished: +\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \(took \d+ s\)", text);
             Assert.DoesNotContain(Visa, text, StringComparison.Ordinal);
         }

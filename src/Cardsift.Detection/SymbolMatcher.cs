@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace Cardsift.Detection;
 
 /// <summary>A match found by <see cref="SymbolMatcher"/>. Start and End are symbol indices (End exclusive).</summary>
-internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false);
+internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false, bool AfterHyphenatedWord = false);
 
 /// <summary>
 /// Matches card numbers and track data in a span of "symbols": one byte per character, where ASCII
@@ -49,7 +49,7 @@ internal static class SymbolMatcher
     /// <summary>Letters, digits and underscore join onto a number and make it part of a longer token.</summary>
     public static bool IsJoining(byte b) => IsDigit(b) || (uint)((b | 0x20) - 'a') <= 'z' - 'a' || b == '_';
 
-    /// <summary>Symbols before a match that the matcher may look at: a decimal point and the digit before it.</summary>
+    /// <summary>Symbols before a match that the matcher may look at: a decimal point or hyphen and the character before it.</summary>
     public const int LookBehind = 2;
 
     /// <summary>
@@ -65,6 +65,12 @@ internal static class SymbolMatcher
 
     /// <summary>True when the digits ending at <paramref name="end"/> are the whole part of a decimal, as in <c>4111111111111111.25</c>.</summary>
     private static bool BeforeDecimalPoint(ReadOnlySpan<byte> s, int end) => end + 1 < s.Length && s[end] == '.' && IsDigit(s[end + 1]);
+
+    /// <summary>
+    /// True when the digits at <paramref name="p"/> are joined to a word by a hyphen, as in <c>VATIT-123...</c> or
+    /// <c>order-123...</c>: usually an identifier, so such a finding is rated low.
+    /// </summary>
+    private static bool AfterHyphenatedWord(ReadOnlySpan<byte> s, int p) => p >= 2 && s[p - 1] == '-' && IsJoining(s[p - 2]);
 
     // Track 1 characters are 0x20–0x5F (space to underscore); ^ % ? are field separators and sentinels.
     private static bool IsTrack1Char(byte b) => b is >= 0x20 and <= 0x5F and not (byte)'^' and not (byte)'%' and not (byte)'?';
@@ -112,13 +118,9 @@ internal static class SymbolMatcher
             return false;
         }
 
-        if (TryTrack2(s, p, p, out match))
+        if (TryTrack2(s, p, p, out match) || (TryPan(s, p, out match) && (includeDecimals || !BeforeDecimalPoint(s, match.End))))
         {
-            return true;
-        }
-
-        if (TryPan(s, p, out match) && (includeDecimals || !BeforeDecimalPoint(s, match.End)))
-        {
+            match = match with { AfterHyphenatedWord = AfterHyphenatedWord(s, p) };
             return true;
         }
 

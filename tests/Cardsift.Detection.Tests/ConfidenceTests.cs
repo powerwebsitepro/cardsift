@@ -73,4 +73,32 @@ public class ConfidenceTests
     {
         Assert.Equal(Confidence.Low, Single($"id {Generated(prefix, length)}").Confidence);
     }
+
+    [Theory]
+    [InlineData("VATIT-")]   // certificate organization identifier
+    [InlineData("order-")]
+    [InlineData("ID_7-")]
+    [InlineData("2024-")]
+    public void Number_joined_to_a_word_by_a_hyphen_is_low(string prefix)
+    {
+        Finding f = Single($"x {prefix}{Generated("37", 15)} y");
+        Assert.Equal(Confidence.Low, f.Confidence);
+        Assert.Equal(Confidence.Low, Assert.Single(DetectionSession.Scan(Encoding.Unicode.GetBytes($"x {prefix}{Generated("4", 16)} y"))).Confidence);
+    }
+
+    [Theory]
+    [InlineData("card -")]   // hyphen after a space: a list item or a minus sign, not part of a word
+    [InlineData("-")]
+    [InlineData("--")]
+    [InlineData("card: ")]
+    public void Hyphen_not_joined_to_a_word_keeps_high(string prefix)
+    {
+        Assert.Equal(Confidence.High, Single($"{prefix}{Generated("4", 16)} y").Confidence);
+    }
+
+    [Fact]
+    public void Hyphen_rule_does_not_hide_test_numbers()
+    {
+        Assert.Equal(Confidence.Test, Single($"PAN-{TestCards.Visa}").Confidence);
+    }
 }

@@ -34,13 +34,15 @@ At the end (the numbers are only an example):
 Scan complete.
   Started:          2026-12-06 21:40:12
   Finished:         2026-12-06 23:02:47 (took 1 h 22 min)
-  Files scanned:    412,907 (183.4 GB)
+  Run as:           administrator
+  Files scanned:    412,907 (183.4 GB at 38.2 MB/s)
   Card data found:  4 in 3 files (2 high confidence, 1 low, 1 test number)
     C:\Users\pat\Documents\exports\orders.csv: 2 (first: 400012******9017, line 14)
     C:\Users\pat\Downloads\old-backup.bin: 1 (low confidence, first: 541234******1232, offset 5,120)
     C:\Users\pat\source\shop\PaymentTests.cs: 1 (test numbers, first: 411111******1111, line 40)
   Skipped:          57 (locked, access denied, ...: listed in the report)
   Containers:       9,214 (ZIP, DOCX, PDF, ...: files inside not opened)
+  Images:           61,532 (JPEG, PNG, ...: not scanned)
   Errors:           0
   Report:           C:\Users\pat\cardsift\reports\cardsift-20261206-214012.jsonl
 ```
@@ -54,7 +56,7 @@ Each finding also has a confidence level, so real card data stands out from look
 | Level | Meaning |
 |---|---|
 | `high` | A card number in text, with a common length. Review these first. |
-| `low` | Found in binary data, or an unusual length (12, 13 or 17–19 digits). Often a long ID or random bytes, but can be real. |
+| `low` | Found in binary data, an unusual length (12, 13 or 17–19 digits), or joined to a word by a hyphen (`VATIT-…`). Often an ID or random bytes, but can be real. |
 | `test` | A number card brands and payment processors publish for testing, such as `4111 1111 1111 1111`. |
 
 Every level counts as card data found (exit code 1), and the console lists files with high-confidence findings first. Times are local time with the UTC offset, for example `2026-12-06T21:40:12-05:00`.
@@ -96,7 +98,7 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 
 - Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
 - ZIP, DOCX, XLSX, CAB and other compressed or container files aren't opened. They're listed in the report as not scanned.
-- Image files (JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, HEIC, AVIF) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the report's summary (`images_skipped`).
+- Image files (JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, HEIC, AVIF) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the summary (`Images` on screen, `images_skipped` in the report).
 - Cloud-only files (OneDrive, Dropbox placeholders) aren't downloaded or scanned.
 - Only drive `C:\` is supported.
 - Reading a file can update its "last accessed" date, if that Windows setting is on (check with `fsutil behavior query disablelastaccess`). cardsift never changes file dates itself; the report's first line says whether the setting was on (`last_access_updates`). If dates matter, for example in an incident investigation, make a forensic copy of the disk before scanning.

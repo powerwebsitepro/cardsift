@@ -136,7 +136,10 @@ internal static class App
         output.WriteLine(status);
         output.WriteLine($"  Started:          {ProgressText.FormatTime(r.Started)}");
         output.WriteLine($"  Finished:         {ProgressText.FormatTime(r.Finished)} (took {ProgressText.FormatDuration(r.Finished - r.Started)}{Paused(r.PausedTime)})");
-        output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1})", r.FilesScanned, FormatBytes(r.BytesScanned)));
+        output.WriteLine(r.RunMode == RunMode.Administrator
+            ? "  Run as:           administrator"
+            : "  Run as:           standard user (limited scan: files you can't read were skipped)");
+        output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1}{2})", r.FilesScanned, FormatBytes(r.BytesScanned), Speed(r)));
         output.WriteLine(r.Findings == 0
             ? "  Card data found:  0"
             : string.Format(c, "  Card data found:  {0:N0} in {1:N0} {2} ({3})", r.Findings, r.FilesWithFindings,
@@ -153,6 +156,7 @@ internal static class App
 
         output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
         output.WriteLine(string.Format(c, "  Containers:       {0:N0} (ZIP, DOCX, PDF, ...: files inside not opened)", r.Containers));
+        output.WriteLine(string.Format(c, "  Images:           {0:N0} (JPEG, PNG, ...: not scanned)", r.ImagesSkipped));
         output.WriteLine(string.Format(c, "  Errors:           {0:N0}", r.ScanErrors));
         output.WriteLine($"  Report:           {Redactor.Redact(r.ReportPath)}");
         if (r.ScanErrors > 0 || r.Status == ScanStatus.Failed)
@@ -199,6 +203,10 @@ internal static class App
 
         return string.Join(", ", parts);
     }
+
+    /// <summary>" at 37.2 MB/s", the average speed while not paused; empty when the scan took under a second.</summary>
+    internal static string Speed(ScanResult r) =>
+        r.BytesPerSecond > 0 ? $" at {FormatBytes((long)r.BytesPerSecond)}/s" : "";
 
     /// <summary>", paused 12 min" when the scan was paused for at least a second, otherwise empty.</summary>
     internal static string Paused(TimeSpan paused) =>

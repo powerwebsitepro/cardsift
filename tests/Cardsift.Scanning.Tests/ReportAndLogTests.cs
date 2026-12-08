@@ -201,6 +201,7 @@ public class ReportAndLogTests
         Assert.Contains($"cardsift {Scanner.Version} started; run mode StandardUser; background mode False; backup rights False",
             log, StringComparison.Ordinal);
         Assert.Contains("Finished: Complete; files 1; findings 0", log, StringComparison.Ordinal);
+        Assert.Matches(@"images skipped 0; paused 0 s; active \d+ s; \d+\.\d MB/s", log);
     }
 
     [Fact]
