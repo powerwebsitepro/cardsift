@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace Cardsift.Detection;
 
 /// <summary>A match found by <see cref="SymbolMatcher"/>. Start and End are symbol indices (End exclusive).</summary>
-internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false, bool AfterHyphenatedWord = false);
+internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false, bool AfterHyphenatedWord = false, bool InNumberList = false);
 
 /// <summary>
 /// Matches card numbers and track data in a span of "symbols": one byte per character, where ASCII
@@ -49,8 +49,11 @@ internal static class SymbolMatcher
     /// <summary>Letters, digits and underscore join onto a number and make it part of a longer token.</summary>
     public static bool IsJoining(byte b) => IsDigit(b) || (uint)((b | 0x20) - 'a') <= 'z' - 'a' || b == '_';
 
-    /// <summary>Symbols before a match that the matcher may look at: a decimal point or hyphen and the character before it.</summary>
-    public const int LookBehind = 2;
+    /// <summary>
+    /// Symbols before a match that the matcher may look at: a decimal point or hyphen and the character before it,
+    /// or a group of four digits, its separator and the character before the group.
+    /// </summary>
+    public const int LookBehind = 6;
 
     /// <summary>
     /// True when the digits at <paramref name="p"/> are the fraction part of a decimal number, as in
@@ -71,6 +74,38 @@ internal static class SymbolMatcher
     /// <c>order-123...</c>: usually an identifier, so such a finding is rated low.
     /// </summary>
     private static bool AfterHyphenatedWord(ReadOnlySpan<byte> s, int p) => p >= 2 && s[p - 1] == '-' && IsJoining(s[p - 2]);
+
+    /// <summary>
+    /// True when a grouped number (<c>4111 1111 1111 1111</c>) has another group of exactly four digits right before or
+    /// after it, with the same separator: a list of numbers, such as <c>/Certs[1234 5678 9012 3456 7890]</c> in a PDF.
+    /// </summary>
+    private static bool InNumberList(ReadOnlySpan<byte> s, int start, int end)
+    {
+        int i = start;
+        while (i < end && IsDigit(s[i]))
+        {
+            i++;
+        }
+
+        if (i == end)
+        {
+            return false; // one run of digits, not grouped
+        }
+
+        byte separator = s[i];
+        return (end < s.Length && s[end] == separator && IsFourDigitGroup(s, end + 1))
+            || (start >= 5 && s[start - 1] == separator && IsFourDigitGroup(s, start - 5));
+    }
+
+    private static bool IsFourDigitGroup(ReadOnlySpan<byte> s, int start)
+    {
+        if (start + 4 > s.Length || (start > 0 && IsDigit(s[start - 1])) || (start + 4 < s.Length && IsDigit(s[start + 4])))
+        {
+            return false;
+        }
+
+        return IsDigit(s[start]) && IsDigit(s[start + 1]) && IsDigit(s[start + 2]) && IsDigit(s[start + 3]);
+    }
 
     // Track 1 characters are 0x20–0x5F (space to underscore); ^ % ? are field separators and sentinels.
     private static bool IsTrack1Char(byte b) => b is >= 0x20 and <= 0x5F and not (byte)'^' and not (byte)'%' and not (byte)'?';
@@ -120,7 +155,7 @@ internal static class SymbolMatcher
 
         if (TryTrack2(s, p, p, out match) || (TryPan(s, p, out match) && (includeDecimals || !BeforeDecimalPoint(s, match.End))))
         {
-            match = match with { AfterHyphenatedWord = AfterHyphenatedWord(s, p) };
+            match = match with { AfterHyphenatedWord = AfterHyphenatedWord(s, p), InNumberList = InNumberList(s, match.Start, match.End) };
             return true;
         }
 
