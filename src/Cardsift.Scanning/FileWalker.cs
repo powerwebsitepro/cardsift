@@ -187,18 +187,17 @@ internal static class FileWalker
 
         try
         {
-            FileSystemInfo info = entry.IsDirectory ? new DirectoryInfo(entry.Path) : new FileInfo(entry.Path);
-            if (info.LinkTarget is not null)
+            // The tag first: it can be read even from a socket that can't be opened, where LinkTarget would fail.
+            switch (NativeMethods.ReparseTag(entry.Path))
             {
-                return ReparseKind.Link;
+                case NativeMethods.ReparseTagAfUnix:
+                    return ReparseKind.Socket;
+                case NativeMethods.ReparseTagAppExecLink:
+                    return ReparseKind.Link;
             }
 
-            return NativeMethods.ReparseTag(entry.Path) switch
-            {
-                NativeMethods.ReparseTagAppExecLink => ReparseKind.Link,
-                NativeMethods.ReparseTagAfUnix => ReparseKind.Socket,
-                _ => ReparseKind.Plain,
-            };
+            FileSystemInfo info = entry.IsDirectory ? new DirectoryInfo(entry.Path) : new FileInfo(entry.Path);
+            return info.LinkTarget is not null ? ReparseKind.Link : ReparseKind.Plain;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
