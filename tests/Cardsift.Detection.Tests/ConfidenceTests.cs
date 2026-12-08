@@ -101,4 +101,46 @@ public class ConfidenceTests
     {
         Assert.Equal(Confidence.Test, Single($"PAN-{TestCards.Visa}").Confidence);
     }
+
+    private static string Grouped(string digits, char separator = ' ') =>
+        string.Join(separator, Enumerable.Range(0, digits.Length / 4).Select(i => digits.Substring(i * 4, 4)));
+
+    [Theory]
+    [InlineData("/Certs[{0} 1234]/Encrypt")]   // PDF array of object numbers: a fifth group after
+    [InlineData("/Certs[1234 {0}]/Encrypt")]   // and a group before
+    [InlineData("ids 1234 {0} 5678")]
+    public void Grouped_number_in_a_list_of_four_digit_groups_is_low(string format)
+    {
+        string number = Grouped(Generated("4", 16));
+        Finding f = Single(string.Format(System.Globalization.CultureInfo.InvariantCulture, format, number));
+        Assert.Equal(Confidence.Low, f.Confidence);
+    }
+
+    [Fact]
+    public void Dash_grouped_number_in_a_dash_list_is_low()
+    {
+        Assert.Equal(Confidence.Low, Single($"x 1234-{Grouped(Generated("4", 16), '-')} y").Confidence);
+    }
+
+    [Theory]
+    [InlineData("card {0} 123 ok")]        // followed by a security code: 3 digits
+    [InlineData("card {0} 12/25 ok")]      // or an expiry date
+    [InlineData("card {0} 12345 ok")]      // 5 digits is not a group of four
+    [InlineData("card {0}-1234 ok")]       // a different separator
+    [InlineData("card 1234/{0} ok")]
+    [InlineData("card 12345 {0} ok")]
+    [InlineData("card {0}\n1234 ok")]      // the next line's number isn't part of the list
+    [InlineData("1234\n{0} ok")]
+    public void Grouped_number_next_to_other_numbers_keeps_high(string format)
+    {
+        string number = Grouped(Generated("4", 16));
+        string text = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, number);
+        Assert.Equal(Confidence.High, Single(text).Confidence);
+    }
+
+    [Fact]
+    public void List_rule_applies_only_to_grouped_numbers()
+    {
+        Assert.Equal(Confidence.High, Single($"ids 1234 {Generated("4", 16)} 5678").Confidence);
+    }
 }
