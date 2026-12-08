@@ -10,6 +10,7 @@ internal enum NotScannedReason
     Disappeared,
     PathError,
     ReadError,
+    Socket,
 }
 
 internal static class NotScannedReasonNames
@@ -22,6 +23,7 @@ internal static class NotScannedReasonNames
         NotScannedReason.CloudOnly => "cloud_only",
         NotScannedReason.Disappeared => "disappeared",
         NotScannedReason.PathError => "path_error",
+        NotScannedReason.Socket => "socket",
         _ => "read_error",
     };
 

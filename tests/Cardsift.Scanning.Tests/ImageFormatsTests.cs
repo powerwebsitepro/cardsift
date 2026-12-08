@@ -20,6 +20,20 @@ public class ImageFormatsTests
         { "cur", [0, 0, 2, 0, 1, 0, 32, 32, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 22, 0, 0, 0] },
         { "heic", [0, 0, 0, 0x18, .. "ftypheic"u8, 0, 0, 0, 0] },
         { "avif", [0, 0, 0, 0x1C, .. "ftypavif"u8, 0, 0, 0, 0] },
+        { "canon cr3", [0, 0, 0, 0x18, .. "ftypcrx "u8, 0, 0, 0, 1] },
+        { "psd", [.. "8BPS"u8, 0, 1, 0, 0, 0, 0] },
+        { "psb", [.. "8BPS"u8, 0, 2, 0, 0, 0, 0] },
+        { "jpeg 2000", [0, 0, 0, 0x0C, .. "jP  "u8, 0x0D, 0x0A, 0x87, 0x0A, 0, 0] },
+        { "jpeg 2000 codestream", [0xFF, 0x4F, 0xFF, 0x51, 0, 0x2F] },
+        { "jpeg xl codestream", [0xFF, 0x0A, 0xFA, 0x7F] },
+        { "jpeg xl container", [0, 0, 0, 0x0C, .. "JXL "u8, 0x0D, 0x0A, 0x87, 0x0A, 0, 0] },
+        { "jpeg xr", [0x49, 0x49, 0xBC, 0x01, 8, 0, 0, 0] },
+        { "olympus orf", [.. "IIRO"u8, 8, 0, 0, 0] },
+        { "panasonic rw2", [.. "IIU"u8, 0, 8, 0, 0, 0] },
+        { "fujifilm raf", [.. "FUJIFILMCCD-RAW 0201"u8] },
+        { "dds texture", [.. "DDS "u8, 0x7C, 0, 0, 0, 7, 0x10] },
+        { "openexr", [0x76, 0x2F, 0x31, 0x01, 2, 0] },
+        { "icns", [.. "icns"u8, 0, 0, 0x10, 0, .. "ic08"u8] },
     };
 
     public static TheoryData<string, byte[]> NotImages => new()
@@ -34,6 +48,11 @@ public class ImageFormatsTests
         { "short ico", [0, 0, 1, 0, 1, 0] },
         { "zip", [.. "PK"u8, 3, 4, 0, 0] },
         { "jpeg prefix only", [0xFF, 0xD8] },
+        { "text starting with 8BPS", Encoding.ASCII.GetBytes($"8BPS order, {TestCards.Visa}") },
+        { "text starting with DDS", Encoding.ASCII.GetBytes($"DDS |{TestCards.Visa}") },
+        { "text starting with icns", Encoding.ASCII.GetBytes($"icns are small, {TestCards.Visa}") },
+        { "text starting with FUJIFILM", Encoding.ASCII.GetBytes($"FUJIFILM receipt {TestCards.Visa}") },
+        { "utf-16 le text (BOM FF FE)", [0xFF, 0xFE, .. Encoding.Unicode.GetBytes($"card {TestCards.Visa}")] },
         { "empty", [] },
     };
 

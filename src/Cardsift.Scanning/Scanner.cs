@@ -150,7 +150,7 @@ public static class Scanner
             result.Finished = DateTimeOffset.Now;
             result.PausedTime = pause?.PausedTime ?? TimeSpan.Zero;
             report.WriteSummary(result.Finished, result);
-            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
+            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
         }
         catch (IOException ex)
         {
@@ -197,6 +197,24 @@ public static class Scanner
         if (outcome.IsImage)
         {
             result.ImagesSkipped++;
+            return;
+        }
+
+        if (outcome.IsVideo)
+        {
+            result.VideosSkipped++;
+            return;
+        }
+
+        if (outcome.IsAudio)
+        {
+            result.AudioSkipped++;
+            return;
+        }
+
+        if (outcome.IsFont)
+        {
+            result.FontsSkipped++;
             return;
         }
 

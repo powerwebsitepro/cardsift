@@ -136,6 +136,9 @@ internal static partial class NativeMethods
     /// <summary>App execution alias, such as the <c>.exe</c> files in <c>%LOCALAPPDATA%\Microsoft\WindowsApps</c>.</summary>
     public const uint ReparseTagAppExecLink = 0x8000001B;
 
+    /// <summary>A Unix domain socket (<c>IO_REPARSE_TAG_AF_UNIX</c>): a name programs connect to, with no contents.</summary>
+    public const uint ReparseTagAfUnix = 0x80000023;
+
     private const uint FileReadAttributes = 0x0080;
     private const uint FileFlagOpenReparsePoint = 0x00200000;
     private const int FileAttributeTagInfoClass = 9;

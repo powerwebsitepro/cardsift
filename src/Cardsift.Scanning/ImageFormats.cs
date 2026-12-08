@@ -17,11 +17,24 @@ internal static class ImageFormats
         "GIF89a"u8.ToArray(),
         [0x49, 0x49, 0x2A, 0x00],                               // TIFF (and camera raw files built on it)
         [0x4D, 0x4D, 0x00, 0x2A],
+        [0x49, 0x49, 0xBC, 0x01],                               // JPEG XR (HD Photo)
+        [.. "8BPS"u8, 0x00, 0x01],                              // Photoshop (PSD)
+        [.. "8BPS"u8, 0x00, 0x02],                              // Photoshop large document (PSB)
+        [0x00, 0x00, 0x00, 0x0C, .. "jP  "u8, 0x0D, 0x0A, 0x87, 0x0A],  // JPEG 2000 (JP2, JPX)
+        [0xFF, 0x4F, 0xFF, 0x51],                               // JPEG 2000 codestream (J2K)
+        [0xFF, 0x0A],                                           // JPEG XL codestream
+        [0x00, 0x00, 0x00, 0x0C, .. "JXL "u8, 0x0D, 0x0A, 0x87, 0x0A],  // JPEG XL container
+        [.. "IIRO"u8, 0x08, 0x00],                              // Olympus raw (ORF)
+        [.. "IIRS"u8, 0x08, 0x00],
+        [.. "IIU"u8, 0x00, 0x08, 0x00, 0x00, 0x00],             // Panasonic raw (RW2)
+        "FUJIFILMCCD-RAW "u8.ToArray(),                         // Fujifilm raw (RAF)
+        [.. "DDS "u8, 0x7C, 0x00, 0x00, 0x00],                  // DirectDraw surface (game and app textures)
+        [0x76, 0x2F, 0x31, 0x01],                               // OpenEXR
     ];
 
-    // ISO base media brands used by HEIC, HEIF and AVIF images (not video).
+    // ISO base media brands used by HEIC, HEIF and AVIF images (not video), and Canon CR3 raw files.
     private static readonly byte[][] ImageBrands =
-        [.. new[] { "heic", "heix", "hevc", "heim", "heis", "mif1", "msf1", "avif", "avis" }.Select(System.Text.Encoding.ASCII.GetBytes)];
+        [.. new[] { "heic", "heix", "hevc", "heim", "heis", "mif1", "msf1", "avif", "avis", "crx " }.Select(System.Text.Encoding.ASCII.GetBytes)];
 
     public static bool IsImage(ReadOnlySpan<byte> start)
     {
@@ -33,8 +46,12 @@ internal static class ImageFormats
             }
         }
 
-        return IsWebP(start) || IsBmp(start) || IsIcon(start) || IsHeifOrAvif(start);
+        return IsWebP(start) || IsBmp(start) || IsIcon(start) || IsHeifOrAvif(start) || IsAppleIcon(start);
     }
+
+    // macOS icon (ICNS): "icns" and the file length, big-endian; a first length byte of 0 rules out text.
+    private static bool IsAppleIcon(ReadOnlySpan<byte> s) =>
+        s.Length >= 8 && s.StartsWith("icns"u8) && s[4] == 0 && BinaryPrimitives.ReadUInt32BigEndian(s.Slice(4, 4)) >= 8;
 
     private static bool IsWebP(ReadOnlySpan<byte> s) =>
         s.Length >= 12 && s.StartsWith("RIFF"u8) && s.Slice(8, 4).SequenceEqual("WEBP"u8);
