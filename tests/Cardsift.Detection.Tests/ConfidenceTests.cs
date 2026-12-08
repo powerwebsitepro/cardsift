@@ -1,0 +1,76 @@
+using System.Text;
+
+namespace Cardsift.Detection.Tests;
+
+public class ConfidenceTests
+{
+    private static Finding Single(string text) => Assert.Single(DetectionSession.Scan(Encoding.UTF8.GetBytes(text)));
+
+    private static Finding SingleInBinary(string number) =>
+        Assert.Single(DetectionSession.Scan([0, 1, 2, 0, .. Encoding.ASCII.GetBytes($" {number} ")]));
+
+    private static string Generated(string prefix, int length) => TestCards.Generate(prefix, length, new Random(42));
+
+    [Fact]
+    public void Every_listed_test_number_is_a_valid_card_number()
+    {
+        // A list entry that fails the card checks could never match, so it would be dead weight.
+        Assert.All(TestNumbers.All, n => Assert.True(PanValidator.TryValidate(TestCards.Digits(n), out _), n));
+        Assert.Equal(TestNumbers.All.Count, TestNumbers.All.Distinct().Count());
+    }
+
+    [Fact]
+    public void Published_test_number_in_text_is_test()
+    {
+        Assert.Equal(Confidence.Test, Single($"card {TestCards.Visa}").Confidence);
+        Assert.Equal(Confidence.Test, Single($"amex {TestCards.Amex}").Confidence);
+        Assert.Equal(Confidence.Test, Single("grouped 4111 1111 1111 1111 ok").Confidence);
+    }
+
+    [Fact]
+    public void Test_number_in_track_data_is_test()
+    {
+        Assert.Equal(Confidence.Test, Single($";{TestCards.Visa}=2512101?").Confidence);
+    }
+
+    [Fact]
+    public void Test_number_in_binary_data_is_still_test()
+    {
+        Assert.Equal(Confidence.Test, SingleInBinary(TestCards.Visa).Confidence);
+    }
+
+    [Fact]
+    public void Same_first_6_and_last_4_as_a_test_number_is_not_test()
+    {
+        // 411111 ... 1111 with a different middle (generated): the masked form matches the test number, the card doesn't.
+        const string other = "4111110000091111";
+        Assert.True(PanValidator.TryValidate(TestCards.Digits(other), out _), other);
+        Finding f = Single($"card {other}");
+        Assert.Equal(TestCards.Mask(TestCards.Visa), f.MaskedPan);
+        Assert.Equal(Confidence.High, f.Confidence);
+    }
+
+    [Fact]
+    public void Other_number_in_text_with_a_common_length_is_high()
+    {
+        Assert.Equal(Confidence.High, Single($"card {Generated("4", 16)}").Confidence);
+        Assert.Equal(Confidence.High, Single($"amex {Generated("37", 15)}").Confidence);
+        Assert.Equal(Confidence.High, Single($"diners {Generated("36", 14)}").Confidence);
+    }
+
+    [Fact]
+    public void Number_in_binary_data_is_low()
+    {
+        Assert.Equal(Confidence.Low, SingleInBinary(Generated("4", 16)).Confidence);
+    }
+
+    [Theory]
+    [InlineData("4", 13)]
+    [InlineData("4", 19)]
+    [InlineData("62", 17)]
+    [InlineData("62", 18)]
+    public void Unusual_length_is_low(string prefix, int length)
+    {
+        Assert.Equal(Confidence.Low, Single($"id {Generated(prefix, length)}").Confidence);
+    }
+}

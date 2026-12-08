@@ -65,7 +65,7 @@ public class ScannerTests
         Assert.Equal("visa", text.GetProperty("brand").GetString());
         Assert.Equal(2, text.GetProperty("line").GetInt64());
         Assert.False(text.TryGetProperty("offset", out _));
-        Assert.Equal("", text.GetProperty("level").GetString());
+        Assert.Equal("test", text.GetProperty("level").GetString()); // 4111 1111 1111 1111 is a published test number
 
         JsonElement wide = findings.Single(f => f.GetProperty("encoding").GetString() == "utf-16le");
         Assert.Equal("378282*****0005", wide.GetProperty("masked").GetString());

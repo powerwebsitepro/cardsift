@@ -11,6 +11,17 @@ public enum FindingKind
     Track2,
 }
 
+/// <summary>How likely a finding is to be real card data.</summary>
+public enum Confidence
+{
+    /// <summary>A card number in text, with a common length. Review these first.</summary>
+    High,
+    /// <summary>Found in binary data, or an unusual length (12, 13 or 17–19 digits): often a long ID or random bytes.</summary>
+    Low,
+    /// <summary>A card number that card brands and payment processors publish for testing.</summary>
+    Test,
+}
+
 /// <summary>The text encoding a finding was found in.</summary>
 public enum TextEncodingKind
 {
@@ -38,7 +49,11 @@ public sealed record Finding(
     string MaskedPan,
     TextEncodingKind Encoding,
     long ByteOffset,
-    long? Line);
+    long? Line)
+{
+    /// <summary>How likely this is to be real card data. Every level is still reported and counts as card data found.</summary>
+    public Confidence Confidence { get; init; }
+}
 
 /// <summary>Helpers for report names.</summary>
 public static class FindingNames
@@ -49,6 +64,14 @@ public static class FindingNames
         FindingKind.Track1 => "track1",
         FindingKind.Track2 => "track2",
         _ => "pan",
+    };
+
+    /// <summary>Report name for a confidence level.</summary>
+    public static string ToReportName(this Confidence confidence) => confidence switch
+    {
+        Confidence.Low => "low",
+        Confidence.Test => "test",
+        _ => "high",
     };
 
     /// <summary>Report name for an encoding.</summary>

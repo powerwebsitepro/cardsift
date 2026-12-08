@@ -204,8 +204,18 @@ internal sealed class Lane : IDisposable
             line = _newlines + 1;
         }
 
-        return new Finding(match.Kind, match.Brand, match.MaskedPan, Encoding, offset, line);
+        return new Finding(match.Kind, match.Brand, match.MaskedPan, Encoding, offset, line)
+        {
+            Confidence = Rate(match, line is not null),
+        };
     }
+
+    // Test numbers first, then anything outside text or with a length real cards rarely have.
+    // The masked number has one character per digit, so its length is the number of digits.
+    internal static Confidence Rate(SymbolMatch match, bool inText) =>
+        match.IsTestNumber ? Confidence.Test
+        : !inText || match.MaskedPan.Length is 12 or 13 or >= 17 ? Confidence.Low
+        : Confidence.High;
 
     private void CountNewlinesTo(long absolute)
     {

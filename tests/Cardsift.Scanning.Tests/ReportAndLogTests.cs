@@ -95,6 +95,53 @@ public class ReportAndLogTests
     }
 
     [Fact]
+    public void Findings_get_levels_and_high_confidence_files_are_listed_first()
+    {
+        using var t = new TempFolder();
+        t.Write("a-test.txt", $"{TestCards.Visa}\n{TestCards.Amex}\n");                     // found first: test numbers
+        t.WriteBytes("b-binary.bin", [0, 1, 2, 0, .. Encoding.ASCII.GetBytes($" {TestCards.GeneratedMastercard} ")]); // low
+        t.Write("c-real.txt", $"{TestCards.Visa}\norder {TestCards.GeneratedVisa}\n");     // high, after a test number
+        ScanResult r = Run(t);
+
+        Assert.Equal(5, r.Findings);
+        Assert.Equal(1, r.HighConfidenceFindings);
+        Assert.Equal(1, r.LowConfidenceFindings);
+        Assert.Equal(3, r.TestNumberFindings);
+
+        Assert.Equal([Confidence.High, Confidence.Low, Confidence.Test], r.FindingFiles.Select(f => f.Level));
+        FileWithFindings real = r.FindingFiles[0];
+        Assert.EndsWith("c-real.txt", real.RedactedPath, StringComparison.Ordinal);
+        Assert.Equal(2, real.Count);
+        Assert.Equal("400012******9017", real.FirstMasked); // the first high-confidence finding, not the test number before it
+        Assert.Equal(2, real.FirstLine);
+
+        List<JsonElement> records = Records(r);
+        Assert.Equal(["test", "test", "low", "test", "high"],
+            records.Where(e => e.GetProperty("type").GetString() == "finding").Select(e => e.GetProperty("level").GetString()));
+        JsonElement levels = records[^1].GetProperty("findings_by_level");
+        Assert.Equal(1, levels.GetProperty("high").GetInt64());
+        Assert.Equal(1, levels.GetProperty("low").GetInt64());
+        Assert.Equal(3, levels.GetProperty("test").GetInt64());
+    }
+
+    [Fact]
+    public void Each_level_keeps_its_own_20_files()
+    {
+        // 21 files of test numbers found first must not crowd out a high-confidence file found later.
+        using var t = new TempFolder();
+        for (int i = 0; i < ScanResult.FindingFilesShown + 1; i++)
+        {
+            t.Write($"a{i:00}.txt", TestCards.Visa);
+        }
+
+        t.Write("z-real.txt", TestCards.GeneratedVisa);
+        ScanResult r = Run(t);
+        Assert.Equal(ScanResult.FindingFilesShown + 2, r.FilesWithFindings);
+        Assert.Equal(ScanResult.FindingFilesShown, r.FindingFiles.Count);
+        Assert.EndsWith("z-real.txt", r.FindingFiles[0].RedactedPath, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Clean_scan_lists_no_files_with_findings()
     {
         using var t = new TempFolder();
