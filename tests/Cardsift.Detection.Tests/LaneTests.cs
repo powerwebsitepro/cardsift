@@ -108,7 +108,8 @@ public class LaneTests
     [Fact]
     public void Dispose_wipes_the_buffer()
     {
-        var lane = new Lane(wide: false, alignment: 0);
+        // `using` as well, so the lane is disposed even if a step fails; disposing more than once is allowed.
+        using var lane = new Lane(wide: false, alignment: 0);
         lane.Append(Text(TestCards.Visa));
         ReadOnlySpan<byte> buffer = lane.BufferForTests;
         lane.Dispose();
