@@ -30,6 +30,9 @@ public class DetectionTests
     [InlineData(TestCards.Visa + ".25 total")]        // whole part of a decimal
     [InlineData("4111 1111 1111 1111.5")]
     [InlineData("[0." + TestCards.Amex + ", 1." + TestCards.Mastercard + "]")]
+    [InlineData("[-." + TestCards.Visa + ",." + TestCards.Amex + "]")]   // minified: no leading zero
+    [InlineData("x=." + TestCards.Visa + ";y:." + TestCards.Mastercard)]
+    [InlineData("f(+." + TestCards.Visa + ") ." + TestCards.Amex)]
     public void Decimal_numbers_are_not_card_numbers(string text)
     {
         Assert.Empty(Scan(text));
@@ -42,6 +45,8 @@ public class DetectionTests
     [InlineData("card " + TestCards.Visa + ".")]
     [InlineData("no." + TestCards.Visa)]               // dot after a letter
     [InlineData("." + TestCards.Visa)]
+    [InlineData("card..." + TestCards.Visa)]           // ellipsis
+    [InlineData("\"." + TestCards.Visa)]
     [InlineData("1. " + TestCards.Visa)]               // numbered list
     [InlineData(TestCards.Visa + ".txt")]
     [InlineData("12," + TestCards.Visa + ",34")]       // CSV: a comma is never a decimal point here
