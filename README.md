@@ -1,4 +1,4 @@
-# cardsift
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg"><img src="docs/assets/logo-light.svg" alt="" width="48" height="48" align="absmiddle"></picture> cardsift
 
 > **Beta.** Download [cardsift 0.1.0-beta.1](https://github.com/powerwebsitepro/cardsift/releases/tag/v0.1.0-beta.1). Beta testers, see the [beta testing guide](docs/beta-testing.md).
 
