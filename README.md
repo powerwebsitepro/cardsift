@@ -1,6 +1,6 @@
 # cardsift
 
-> **Early development.** cardsift is not released yet. The first beta will be `0.1.0-beta.1`.
+> **Beta.** Download [cardsift 0.1.0-beta.1](https://github.com/powerwebsitepro/cardsift/releases/tag/v0.1.0-beta.1). Beta testers, see the [beta testing guide](docs/beta-testing.md).
 
 cardsift scans a Windows computer for payment card numbers (PANs) and magnetic stripe track 1 and track 2 data, and writes a report of where it found them. Full card numbers are never written to the report, the console or the logs.
 
