@@ -50,6 +50,12 @@ internal sealed class Lane : IDisposable
 
     public TextEncodingKind Encoding { get; }
 
+    /// <summary>The whole buffer, used and unused, so tests can check that card data is wiped.</summary>
+    internal ReadOnlySpan<byte> BufferForTests => _buffer;
+
+    /// <summary>Symbols in use at the start of <see cref="BufferForTests"/>.</summary>
+    internal int LengthForTests => _length;
+
     private int ClassifySymbols => _wide ? ClassifyBytes / 2 : ClassifyBytes;
 
     public void Reset()
