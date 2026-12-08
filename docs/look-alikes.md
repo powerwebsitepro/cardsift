@@ -25,6 +25,17 @@ A number only gets through if two filters let it:
 | Network tokens (Apple Pay and Google Pay device numbers) | 16–19 | real card ranges | Always | high: indistinguishable from real cards by design |
 | Merchant IDs that are 16 digits starting 51–55, or 15 digits starting 34/37 | 16 / 15 | Mastercard / Amex | ~10% | **high**; no processor known to issue these |
 
+### Seen in a full scan (December 2026)
+
+Still rated **high** by the current rules after a full `C:\` scan of the owner's PC; everything else rated high there was the owner's own test data.
+
+| Look-alike | Where | Context |
+|---|---|---|
+| Sentry project IDs (16 digits) | Adobe Acrobat web resources (`dc-sdk-*-manifest.js` and others) | the path of an error-reporting URL: `https://<key>@o<org>.ingest.sentry.io/<project>` |
+| Random number seeds (15–16 digits) | SciPy source and tests | `np.random.default_rng(<seed>)` |
+| PostgreSQL object IDs in groups of four | `postgres.bki` (PostgreSQL and Anaconda) | catalog rows such as `insert ( 1234 ... 1234 1234 1234 1234 - - ... )`: four 4-digit IDs in a row with single-digit fields around them, so the list rule doesn't apply |
+| Pipe-separated values | Edge cache (a Bing page) | `u="12\|1234\|<16 digits>\|<letters>"`: kept high on purpose, because card numbers in pipe-separated exports look the same |
+
 ## Already rejected
 
 - **15-digit merchant IDs starting 518**: wrong length for Mastercard (16 only). Merchant IDs are 15 characters because of ISO 8583 field 42 (card acceptor ID); terminal IDs (field 41) are 8.
