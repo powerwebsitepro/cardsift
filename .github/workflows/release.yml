@@ -79,7 +79,8 @@ jobs:
       - name: Scan test files with cardsift.exe
         shell: pwsh
         run: |
-          $dir = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/smoke"
+          # On C:, because cardsift scans only C: (the runner's temp folder is on D:).
+          $dir = New-Item -ItemType Directory -Force "C:/cardsift-smoke"
           # Published test card numbers, written here so no card data is stored in the repo.
           Set-Content "$dir/a.txt" "order $('4' + '1' * 15) paid" -Encoding utf8
           Set-Content "$dir/b.txt" "card: $('5500' + '0' * 11 + '4')" -Encoding unicode
