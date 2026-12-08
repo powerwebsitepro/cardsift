@@ -74,6 +74,12 @@ jobs:
           "$hash  cardsift.exe" | Out-File -FilePath release/SHA256SUMS.txt -Encoding ascii
           Get-Content release/SHA256SUMS.txt
 
+      - name: Check release notes
+        shell: pwsh
+        run: |
+          $notes = "docs/release-notes/$env:TAG.md"
+          if (Test-Path $notes) { "Release notes: $notes" } else { "No written notes for $env:TAG; only generated notes will be used." }
+
       - name: Upload dry-run build
         if: env.DRY_RUN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -95,5 +101,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $flags = @('--verify-tag', '--generate-notes', '--title', "cardsift $env:VERSION")
+          # Written notes for this version, if any, come before the generated list of changes.
+          $notes = "docs/release-notes/$env:TAG.md"
+          if (Test-Path $notes) { $flags += @('--notes-file', $notes) }
           if ($env:PRERELEASE -eq 'true') { $flags += '--prerelease' }
           gh release create $env:TAG release/cardsift.exe release/SHA256SUMS.txt @flags
