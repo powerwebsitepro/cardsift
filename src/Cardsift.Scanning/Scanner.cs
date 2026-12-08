@@ -218,6 +218,14 @@ public static class Scanner
             return;
         }
 
+        if (outcome.IsArchive)
+        {
+            // Not read past the first bytes, but listed: an archive may hold card data that phase 1 can't see.
+            report.WriteNotScanned(path, NotScannedReason.Container);
+            result.Containers++;
+            return;
+        }
+
         if (first is not null)
         {
             result.FilesWithFindings++;

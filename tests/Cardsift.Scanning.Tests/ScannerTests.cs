@@ -160,10 +160,10 @@ public class ScannerTests
     }
 
     [Fact]
-    public void Container_is_scanned_raw_and_listed_as_not_scanned()
+    public void Pdf_is_scanned_raw_and_listed_as_not_scanned()
     {
         using var t = new TempFolder();
-        t.WriteBytes("a.zip", [.. "PK\u0003\u0004"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]);
+        t.WriteBytes("a.pdf", [.. "%PDF-1.4\n"u8, .. Encoding.ASCII.GetBytes($"({TestCards.Visa}) Tj")]);
         ScanResult r = Run(t);
         Assert.Equal(1, r.Findings);
         JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));

@@ -100,7 +100,7 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 ## Known gaps
 
 - Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
-- ZIP, DOCX, XLSX, CAB and other compressed or container files aren't opened. They're listed in the report as not scanned.
+- Compressed archives (ZIP, gzip and `.tgz`, 7z, RAR, bzip2, xz, zstd, CAB) and Office files built on ZIP (DOCX, XLSX, PPTX) aren't opened or scanned. PDFs are scanned as raw bytes, which misses text in compressed streams. Both are listed in the report as not scanned. Plain `.tar` files aren't compressed, so they are scanned.
 - Image files (JPEG, PNG, GIF, BMP, TIFF, camera raw, WebP, ICO, HEIC, AVIF, PSD, JPEG 2000, JPEG XL and others) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the summary (`Images` on screen, `images_skipped` in the report).
 - Video files (MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG) aren't scanned either, and are counted the same way (`Videos`, `videos_skipped`). Nor are audio files (MP3, AAC, M4A, WAV, AIFF, FLAC, Ogg, MIDI, AMR), so card numbers read aloud in call recordings aren't found (`Audio`, `audio_skipped`). Font files (TTF, OTF, WOFF and others) are skipped too (`Fonts`, `fonts_skipped`).
 - Cloud-only files (OneDrive, Dropbox placeholders) aren't downloaded or scanned.
