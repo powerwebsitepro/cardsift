@@ -21,7 +21,8 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish release
+    # Only a tag push publishes; every other run says so in its name.
+    name: ${{ github.event_name == 'push' && 'Build and publish release' || 'Build release (dry run, publishes nothing)' }}
     runs-on: windows-latest
     timeout-minutes: 30
     permissions:
