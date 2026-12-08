@@ -74,6 +74,7 @@ Two extra checks on track data reduce false positives: the expiry month must be 
 | **Elevation** | cardsift never asks for elevation itself. The report's first record states the run mode. | The user chooses. |
 | **Locked files** | Skipped immediately with no retry, each listed as `not_scanned` / `locked`. | Retrying slows a full scan for little gain. |
 | **Junctions and symbolic links** | Not followed. | Avoids loops and double counting. `.lnk` shortcuts are ordinary files and are scanned. |
+| **App execution aliases** (the `.exe` files in `%LOCALAPPDATA%\Microsoft\WindowsApps`, such as `winget.exe`) | Skipped and counted as links (`links_skipped`). | They point to installed apps and can't be opened as files: the first full scan listed 90 of them as `read_error`. Recognized by their reparse tag, read without opening the file's contents. |
 | **Cloud-only placeholders** (OneDrive, Dropbox and similar) | Skipped, never downloaded. Already downloaded copies are scanned. | Scanning must not trigger downloads. Follow-up after phase 1. |
 | **File size** | No limit. Files are read in ~1 MB chunks so memory use stays constant. | A size limit would hide large logs and database dumps, which are common places for card data. |
 | **Long scans** | The console shows the file being scanned. | |
