@@ -77,7 +77,11 @@ Files that are locked (such as `pagefile.sys` and the registry files), that your
 
 The detector processes about 400 MB/s of typical log text and about 300 MB/s of UTF-16 text on a laptop CPU
 (see [benchmarks](benchmarks/README.md)). A full disk scan is usually limited by the disk and by background mode,
-which keeps the computer responsive. Full-scan times will be added after beta testing.
+which keeps the computer responsive.
+
+A full scan of the owner's Windows 11 PC (as administrator, in background mode) read 719,481 files, 294 GB, in
+3 h 8 min: about 27 MB/s on average. That scan still read videos, audio, fonts and archives; they are skipped now,
+so a scan today reads less. Times from other PCs will be added after beta testing.
 
 ## Download and verify
 
