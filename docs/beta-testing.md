@@ -34,14 +34,14 @@ Thanks for testing cardsift on your computer. A full scan of `C:\` takes a few h
 
 ## 3. Collect the results
 
-This command copies the parts of the report that matter for testing into one text file on your desktop: the scan settings, the summary and any scan errors. It leaves out the list of findings and skipped files.
+This command copies the parts of the report that matter for testing into one text file on your desktop: the scan settings, the summary, any scan errors and any files that couldn't be read. It leaves out the findings and the files skipped for expected reasons (locked, access denied, archives).
 
 ```powershell
 $report = Get-ChildItem "$env:USERPROFILE\cardsift\reports\*.jsonl" | Sort-Object LastWriteTime | Select-Object -Last 1
-Get-Content $report | Where-Object { $_ -match '^\{"type":"(scan|summary|scan_error)"' } | Set-Content "$env:USERPROFILE\Desktop\cardsift-beta-results.txt"
+Get-Content $report | Where-Object { $_ -match '^\{"type":"(scan|summary|scan_error)"|"reason":"read_error"' } | Set-Content "$env:USERPROFILE\Desktop\cardsift-beta-results.txt"
 ```
 
-Open `cardsift-beta-results.txt` and read it before you send it. Scan errors include a file path; remove any you'd rather not share.
+Open `cardsift-beta-results.txt` and read it before you send it. Scan errors and unreadable files include a file path; remove any you'd rather not share.
 
 ## 4. Send back
 
