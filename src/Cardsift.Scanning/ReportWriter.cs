@@ -108,6 +108,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteNumber("links_skipped", result.LinksSkipped);
         j.WriteNumber("images_skipped", result.ImagesSkipped);
         j.WriteNumber("videos_skipped", result.VideosSkipped);
+        j.WriteNumber("audio_skipped", result.AudioSkipped);
         j.WriteNumber("paused_seconds", (long)result.PausedTime.TotalSeconds);
         j.WriteNumber("active_seconds", (long)result.ActiveTime.TotalSeconds);
         j.WriteBoolean("limited_scan", result.RunMode == RunMode.StandardUser);

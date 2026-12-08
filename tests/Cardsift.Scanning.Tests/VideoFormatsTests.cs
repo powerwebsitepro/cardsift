@@ -28,7 +28,7 @@ public class VideoFormatsTests
     public static TheoryData<string, byte[]> NotVideos => new()
     {
         { "heic image", [0, 0, 0, 0x18, .. "ftypheic"u8, 0, 0, 0, 0] },
-        { "m4a audio", [0, 0, 0, 0x20, .. "ftypM4A "u8, 0, 0, 0, 0] },
+        { "m4a audio (counted as audio)", [0, 0, 0, 0x20, .. "ftypM4A "u8, 0, 0, 0, 0] },
         { "text with ftyp at offset 4", Encoding.ASCII.GetBytes("abc ftypisom 4111111111111111") },
         { "text with moov at offset 4", Encoding.ASCII.GetBytes("1234moov,4111111111111111") },
         { "ftyp with box size 0", [0, 0, 0, 0, .. "ftypisom"u8, 0, 0, 0, 0] },

@@ -158,6 +158,7 @@ internal static class App
         output.WriteLine(string.Format(c, "  Containers:       {0:N0} (ZIP, DOCX, PDF, ...: files inside not opened)", r.Containers));
         output.WriteLine(string.Format(c, "  Images:           {0:N0} (JPEG, PNG, ...: not scanned)", r.ImagesSkipped));
         output.WriteLine(string.Format(c, "  Videos:           {0:N0} (MP4, MOV, ...: not scanned)", r.VideosSkipped));
+        output.WriteLine(string.Format(c, "  Audio:            {0:N0} (MP3, WAV, ...: not scanned)", r.AudioSkipped));
         output.WriteLine(string.Format(c, "  Errors:           {0:N0}", r.ScanErrors));
         output.WriteLine($"  Report:           {Redactor.Redact(r.ReportPath)}");
         if (r.ScanErrors > 0 || r.Status == ScanStatus.Failed)

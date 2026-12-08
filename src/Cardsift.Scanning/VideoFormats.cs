@@ -39,10 +39,13 @@ internal static class VideoFormats
         return IsIsoMedia(start) || IsOldQuickTime(start) || IsAvi(start) || IsTransportStream(start);
     }
 
-    // ISO base media (MP4 and relatives): a box size, "ftyp", then the major brand.
+    /// <summary>ISO base media (MP4 and relatives): a plausible box size, then "ftyp"; the major brand follows at 8.</summary>
+    internal static bool IsIsoMediaHeader(ReadOnlySpan<byte> s) =>
+        s.Length >= 12 && s.Slice(4, 4).SequenceEqual("ftyp"u8) && PlausibleBoxSize(s);
+
     private static bool IsIsoMedia(ReadOnlySpan<byte> s)
     {
-        if (s.Length < 12 || !s.Slice(4, 4).SequenceEqual("ftyp"u8) || !PlausibleBoxSize(s))
+        if (!IsIsoMediaHeader(s))
         {
             return false;
         }

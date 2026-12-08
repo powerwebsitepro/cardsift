@@ -145,6 +145,9 @@ public sealed class ScanResult
     /// <summary>Video files (MP4, MKV, AVI, ...) recognized by their first bytes and not scanned. Counted, not listed.</summary>
     public long VideosSkipped { get; set; }
 
+    /// <summary>Audio files (MP3, M4A, WAV, FLAC, ...) recognized by their first bytes and not scanned. Counted, not listed.</summary>
+    public long AudioSkipped { get; set; }
+
     /// <summary>Time the scan spent paused; included in the time from start to finish.</summary>
     public TimeSpan PausedTime { get; set; }
 
