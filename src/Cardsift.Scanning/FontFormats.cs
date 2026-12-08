@@ -9,6 +9,9 @@ namespace Cardsift.Scanning;
 /// </summary>
 internal static class FontFormats
 {
+    // The version tag that starts a TrueType font (1.0).
+    private static ReadOnlySpan<byte> TrueTypeTag => [0x00, 0x01, 0x00, 0x00];
+
     public static bool IsFont(ReadOnlySpan<byte> s) =>
         IsSfnt(s) || IsCollection(s) || IsWoff(s) || IsEmbeddedOpenType(s) || IsType1(s);
 
@@ -21,7 +24,7 @@ internal static class FontFormats
         }
 
         ReadOnlySpan<byte> tag = s[..4];
-        bool knownTag = tag.SequenceEqual((ReadOnlySpan<byte>)[0x00, 0x01, 0x00, 0x00]) || tag.SequenceEqual("OTTO"u8) || tag.SequenceEqual("true"u8);
+        bool knownTag = tag.SequenceEqual(TrueTypeTag) || tag.SequenceEqual("OTTO"u8) || tag.SequenceEqual("true"u8);
         return knownTag && TableDirectoryAgrees(s.Slice(4, 8));
     }
 
@@ -47,7 +50,7 @@ internal static class FontFormats
         }
 
         ReadOnlySpan<byte> flavor = s.Slice(4, 4);
-        return flavor.SequenceEqual((ReadOnlySpan<byte>)[0x00, 0x01, 0x00, 0x00]) || flavor.SequenceEqual("OTTO"u8)
+        return flavor.SequenceEqual(TrueTypeTag) || flavor.SequenceEqual("OTTO"u8)
             || flavor.SequenceEqual("true"u8) || flavor.SequenceEqual("ttcf"u8);
     }
 
