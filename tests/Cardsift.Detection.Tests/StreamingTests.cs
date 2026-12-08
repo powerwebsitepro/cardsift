@@ -98,6 +98,27 @@ public class StreamingTests
     }
 
     [Fact]
+    public void Number_list_is_seen_wherever_the_chunks_split()
+    {
+        // The list check looks six symbols back ("1234 " and the symbol before it), so those must survive the move
+        // to the next chunk. Generated numbers: test numbers would be rated test whatever their neighbours.
+        string digits = TestCards.Generate("4", 16, new Random(3));
+        string grouped = string.Join(' ', Enumerable.Range(0, 4).Select(i => digits.Substring(i * 4, 4)));
+        string padding = new('.', 10_000);
+        string text = padding + "[1234 " + grouped + "]" + padding;
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            byte[] data = encoding.GetBytes(text);
+            int at = encoding.GetByteCount(padding);
+            for (int split = at; split < at + 100; split++)
+            {
+                Finding f = Assert.Single(ScanInChunks(data, [split, data.Length - split]));
+                Assert.Equal(Confidence.Low, f.Confidence);
+            }
+        }
+    }
+
+    [Fact]
     public void Number_across_a_large_chunk_boundary_is_found_once()
     {
         byte[] data = Encoding.ASCII.GetBytes(new string('.', (1 << 20) - 8) + TestCards.Visa + new string('.', 100));
