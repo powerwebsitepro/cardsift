@@ -65,7 +65,7 @@ internal sealed class FileScanner : IDisposable
         {
             stream = _open(path);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (BelongsToFile(ex))
         {
             return Failed(ex);
         }
@@ -125,7 +125,7 @@ internal sealed class FileScanner : IDisposable
             Emit(onFinding);
             return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (BelongsToFile(ex))
         {
             return Failed(ex) with { Bytes = total };
         }
@@ -146,6 +146,10 @@ internal sealed class FileScanner : IDisposable
 
         _findings.Clear();
     }
+
+    // A failure of this one file, recorded so the scan goes on with the next. Cancellation stops the scan, and
+    // running out of memory isn't about the file: both go to the scan's own handler, which still writes a summary.
+    private static bool BelongsToFile(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
 
     private static FileScanResult Failed(Exception ex) =>
         NotScannedReasonNames.Classify(ex) is { } reason
