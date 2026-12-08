@@ -3,6 +3,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <!-- Needed by the LibraryImport source generator for the Windows API calls. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- cardsift.exe is trimmed; this makes every build warn (and so fail) on code that trimming could break. -->
+    <IsTrimmable>true</IsTrimmable>
     <Description>Windows file scanning, report and log for cardsift.</Description>
   </PropertyGroup>
   <ItemGroup>

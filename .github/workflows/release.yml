@@ -75,6 +75,22 @@ jobs:
           "$hash  cardsift.exe" | Out-File -FilePath release/SHA256SUMS.txt -Encoding ascii
           Get-Content release/SHA256SUMS.txt
 
+      # The exe is trimmed (unused parts of .NET left out), which the tests don't cover, so scan a few files with it.
+      - name: Scan test files with cardsift.exe
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/smoke"
+          # Published test card numbers, written here so no card data is stored in the repo.
+          Set-Content "$dir/a.txt" "order $('4' + '1' * 15) paid" -Encoding utf8
+          Set-Content "$dir/b.txt" "card: $('5500' + '0' * 11 + '4')" -Encoding unicode
+          Set-Content "$dir/none.txt" "nothing here" -Encoding utf8
+          $output = & release/cardsift.exe --fast $dir.FullName
+          $code = $LASTEXITCODE
+          $output
+          if ($code -ne 1) { throw "Expected exit code 1 (card data found), got $code." }
+          if (-not ($output -match 'Card data found:\s+2 in 2 files')) { throw "Expected 2 findings in 2 files." }
+          if ($output -match '4111111111111111|5500000000000004') { throw "A full card number was printed." }
+
       - name: Check release notes
         shell: pwsh
         run: |
