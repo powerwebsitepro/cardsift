@@ -45,6 +45,7 @@ Scan complete.
   Images:           61,532 (JPEG, PNG, ...: not scanned)
   Videos:           418 (MP4, MOV, ...: not scanned)
   Audio:            2,307 (MP3, WAV, ...: not scanned)
+  Fonts:            1,126 (TTF, OTF, ...: not scanned)
   Errors:           0
   Report:           C:\Users\pat\cardsift\reports\cardsift-20261206-214012.jsonl
 ```
@@ -100,8 +101,8 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 
 - Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
 - ZIP, DOCX, XLSX, CAB and other compressed or container files aren't opened. They're listed in the report as not scanned.
-- Image files (JPEG, PNG, GIF, BMP, TIFF, WebP, ICO, HEIC, AVIF) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the summary (`Images` on screen, `images_skipped` in the report).
-- Video files (MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG) aren't scanned either, and are counted the same way (`Videos`, `videos_skipped`). Nor are audio files (MP3, AAC, M4A, WAV, AIFF, FLAC, Ogg, MIDI, AMR), so card numbers read aloud in call recordings aren't found (`Audio`, `audio_skipped`).
+- Image files (JPEG, PNG, GIF, BMP, TIFF, camera raw, WebP, ICO, HEIC, AVIF, PSD, JPEG 2000, JPEG XL and others) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the summary (`Images` on screen, `images_skipped` in the report).
+- Video files (MP4, MOV, MKV, WebM, AVI, WMV, FLV, MPEG) aren't scanned either, and are counted the same way (`Videos`, `videos_skipped`). Nor are audio files (MP3, AAC, M4A, WAV, AIFF, FLAC, Ogg, MIDI, AMR), so card numbers read aloud in call recordings aren't found (`Audio`, `audio_skipped`). Font files (TTF, OTF, WOFF and others) are skipped too (`Fonts`, `fonts_skipped`).
 - Cloud-only files (OneDrive, Dropbox placeholders) aren't downloaded or scanned.
 - Only drive `C:\` is supported.
 - Reading a file can update its "last accessed" date, if that Windows setting is on (check with `fsutil behavior query disablelastaccess`). cardsift never changes file dates itself; the report's first line says whether the setting was on (`last_access_updates`). If dates matter, for example in an incident investigation, make a forensic copy of the disk before scanning.
