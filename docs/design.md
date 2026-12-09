@@ -124,7 +124,7 @@ Record types:
 |---|---|---|
 | `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `backup_rights`, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
 | `finding` | Each match | `level` (`high` / `low` / `test`, see Confidence levels in 2.1), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
-| `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`, `socket`) |
+| `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`, `socket`, `redirected`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
 | `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings and `findings_by_level` (`high`, `low`, `test`), not scanned, containers, scan errors, links skipped, images, videos, audio and fonts skipped), seconds paused, `active_seconds` (start to finish less time paused; bytes scanned ÷ active seconds is the speed), whether the scan was limited |
 

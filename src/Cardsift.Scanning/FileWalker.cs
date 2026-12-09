@@ -14,13 +14,22 @@ internal enum WalkItemKind
     Error,
 }
 
-/// <summary>One item from the walk. <see cref="Length"/> is the file size from the folder listing (files only).</summary>
-internal readonly record struct WalkItem(WalkItemKind Kind, string Path, NotScannedReason Reason = default, Exception? Error = null, long Length = 0);
+/// <summary>
+/// One item from the walk. <see cref="Length"/> is the file size from the folder listing (files only).
+/// <see cref="FinalPath"/> is the real path the file must have when it's opened (files only; see <see cref="PathCheck"/>).
+/// </summary>
+internal readonly record struct WalkItem(WalkItemKind Kind, string Path, NotScannedReason Reason = default, Exception? Error = null,
+    long Length = 0, string? FinalPath = null);
 
 /// <summary>
 /// Lists files lazily, depth first, without following junctions or symbolic links and without
 /// triggering downloads of cloud-only files.
 /// </summary>
+/// <remarks>
+/// A folder is listed some time after its parent, so before listing it the walker checks that its real path is
+/// still the one expected: a folder replaced with a link in between is not listed (reason <c>redirected</c>).
+/// Files carry their expected real path, which the scanner checks on the handle it reads from.
+/// </remarks>
 internal static class FileWalker
 {
     // Attributes .NET has no names for.
@@ -47,27 +56,35 @@ internal static class FileWalker
                 continue;
             }
 
+            // A target given as a link is followed; the expected real paths below it start from its real path.
+            string rootFinal = PathCheck.FinalPathOf(target) ?? target;
             if (File.Exists(target))
             {
                 var file = new FileInfo(target);
-                yield return ClassifyFile(target, file.Attributes, file.Length);
+                yield return Expecting(ClassifyFile(target, file.Attributes, file.Length), target, rootFinal);
                 continue;
             }
 
-            foreach (WalkItem item in WalkDirectory(target, exclusions))
+            foreach (WalkItem item in WalkDirectory(target, rootFinal, exclusions))
             {
                 yield return item;
             }
         }
     }
 
-    private static IEnumerable<WalkItem> WalkDirectory(string root, IReadOnlyList<string> exclusions)
+    private static IEnumerable<WalkItem> WalkDirectory(string root, string rootFinal, IReadOnlyList<string> exclusions)
     {
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.Count > 0)
         {
             string directory = pending.Pop();
+            if (!ReferenceEquals(directory, root) && IsRedirected(directory, root, rootFinal))
+            {
+                yield return new WalkItem(WalkItemKind.NotScanned, directory, NotScannedReason.Redirected);
+                continue;
+            }
+
             IEnumerator<Entry>? entries = null;
             WalkItem? failure = Open(directory, ref entries);
             if (failure is { } openFailed)
@@ -114,7 +131,7 @@ internal static class FileWalker
                     }
                     else
                     {
-                        yield return ClassifyFile(entry.Path, entry.Attributes, entry.Length);
+                        yield return Expecting(ClassifyFile(entry.Path, entry.Attributes, entry.Length), root, rootFinal);
                     }
                 }
             }
@@ -141,6 +158,14 @@ internal static class FileWalker
             return FromException(directory, ex);
         }
     }
+
+    // A folder that can't be opened for the check is listed as before: the listing reports why it fails, and
+    // every file found is still checked when it's opened.
+    private static bool IsRedirected(string directory, string root, string rootFinal) =>
+        PathCheck.FinalPathOf(directory) is { } final && !PathCheck.Matches(final, PathCheck.Expected(directory, root, rootFinal));
+
+    private static WalkItem Expecting(WalkItem item, string root, string rootFinal) =>
+        item.Kind == WalkItemKind.File ? item with { FinalPath = PathCheck.Expected(item.Path, root, rootFinal) } : item;
 
     private static WalkItem FromException(string path, Exception ex) =>
         NotScannedReasonNames.Classify(ex) is { } reason

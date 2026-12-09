@@ -6,6 +6,7 @@ using System.Text.Json;
 
 namespace Cardsift.Scanning.Tests;
 
+[Collection(BackupRightsTestGroup.Name)] // turns on backup rights for the process
 public class ScannerTests
 {
     private static ScanResult Run(TempFolder t, IReadOnlyList<string>? exclusions = null,

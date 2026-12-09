@@ -42,7 +42,11 @@ internal static class OutputFiles
     private static FileStream CreateNew(string path) =>
         new(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 4096, FileOptions.None);
 
-    /// <summary>Creates the folder if needed and sets an ACL that gives only the current user access.</summary>
+    /// <summary>
+    /// Creates the folder if needed and sets an ACL that gives only the current user access. Refuses a folder that
+    /// is a junction or link: the ACL would be set on the link itself, while the report would be written, with
+    /// other permissions, to the folder it points to.
+    /// </summary>
     internal static void CreatePrivateDirectory(string path)
     {
         using WindowsIdentity identity = WindowsIdentity.GetCurrent();
@@ -58,6 +62,13 @@ internal static class OutputFiles
             AccessControlType.Allow));
 
         var directory = new DirectoryInfo(path);
+        if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException(
+                $"{path} is a link to another folder (a junction or symbolic link). Reports are written only to a " +
+                "real folder that cardsift can make private to you: remove or rename the link and run cardsift again.");
+        }
+
         if (directory.Exists)
         {
             directory.SetAccessControl(security);
