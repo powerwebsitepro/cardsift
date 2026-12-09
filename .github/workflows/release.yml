@@ -20,18 +20,17 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    # Only a tag push publishes; every other run says so in its name.
-    name: ${{ github.event_name == 'push' && 'Build and publish release' || 'Build release (dry run, publishes nothing)' }}
+  # Builds, tests and checks cardsift.exe with read-only access: this job runs the code being built, also for
+  # pull requests, so it gets no permission to write anything. Only the publish job below can.
+  build:
+    name: ${{ github.event_name == 'push' && 'Build release' || 'Build release (dry run, publishes nothing)' }}
     runs-on: windows-latest
     timeout-minutes: 30
-    permissions:
-      contents: write      # create the release
-      id-token: write      # sign the attestation
-      attestations: write  # store the attestation
     env:
       TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag || 'v0.0.0-dryrun' }}
-      DRY_RUN: ${{ github.event_name != 'push' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,15 +41,17 @@ jobs:
           global-json-file: global.json
 
       - name: Version from tag
+        id: version
         shell: pwsh
         run: |
           if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$') {
             throw "Tag must look like v0.1.0 or v0.1.0-beta.1, not '$env:TAG'."
           }
           $version = $Matches[1]
-          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $pre = if ($version.Contains('-')) { 'true' } else { 'false' }
-          "PRERELEASE=$pre" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$pre" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Restore (locked)
         run: dotnet restore --locked-mode
@@ -99,22 +100,53 @@ jobs:
           $notes = "docs/release-notes/$env:TAG.md"
           if (Test-Path $notes) { "Release notes: $notes" } else { "No written notes for $env:TAG; only generated notes will be used." }
 
-      - name: Upload dry-run build
-        if: env.DRY_RUN == 'true'
+      # The publish job takes the build from here; for a dry run, this is where to download it.
+      - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cardsift-dry-run
+          name: cardsift-release
           path: release/
           retention-days: 3
 
+  # Only a tag push publishes. This job runs no code from the repository: it attests and publishes the build.
+  publish:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sign the attestation
+      attestations: write  # store the attestation
+    env:
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.build.outputs.version }}
+      PRERELEASE: ${{ needs.build.outputs.prerelease }}
+    steps:
+      # For the written release notes only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cardsift-release
+          path: release
+
+      - name: Check the checksum
+        shell: pwsh
+        run: |
+          $expected = ((Get-Content release/SHA256SUMS.txt) -split '\s+')[0]
+          $actual = (Get-FileHash release/cardsift.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "cardsift.exe has SHA-256 $actual, but the build recorded $expected." }
+
       - name: Attest build provenance
-        if: env.DRY_RUN != 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/cardsift.exe
 
       - name: Create GitHub release
-        if: env.DRY_RUN != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
