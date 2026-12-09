@@ -11,6 +11,8 @@ internal enum NotScannedReason
     PathError,
     ReadError,
     Socket,
+    /// <summary>The path led somewhere else when opened: a folder on it was replaced with a link during the scan.</summary>
+    Redirected,
 }
 
 internal static class NotScannedReasonNames
@@ -24,6 +26,7 @@ internal static class NotScannedReasonNames
         NotScannedReason.Disappeared => "disappeared",
         NotScannedReason.PathError => "path_error",
         NotScannedReason.Socket => "socket",
+        NotScannedReason.Redirected => "redirected",
         _ => "read_error",
     };
 
