@@ -17,6 +17,7 @@ cardsift                      # scan all of C:\
 cardsift C:\Data C:\Exports   # scan only these folders or files
 cardsift --exclude C:\Temp    # skip a folder (repeatable)
 cardsift --fast               # don't run in low-priority background mode
+cardsift --threads 1          # read one file at a time (default 2, or 4 with --fast)
 ```
 
 While it runs, one line shows how far along the scan is, the estimated time left and the file being read. The estimate appears once cardsift has listed all the folders (it never reads a file to do that) and the scan has run for 30 seconds. Press P to pause the scan (for example, to free the disk for a while) and P again to resume; time spent paused is left out of the estimate. Ctrl+C stops the scan, even while paused, and still writes the summary. While it scans, Windows won't go to sleep for being idle (the screen can still turn off); closing a laptop's lid still puts it to sleep, and the scan carries on when it wakes.
@@ -77,7 +78,8 @@ Files that are locked (such as `pagefile.sys` and the registry files), that your
 
 The detector processes about 400 MB/s of typical log text and about 300 MB/s of UTF-16 text on a laptop CPU
 (see [benchmarks](benchmarks/README.md)). A full disk scan is usually limited by the disk and by background mode,
-which keeps the computer responsive.
+which keeps the computer responsive. Opening each file (which antivirus checks) often takes longer than reading it,
+so cardsift reads several files at once: 2 in background mode, 4 with `--fast`.
 
 A full scan of the owner's Windows 11 PC (as administrator, in background mode) read 719,481 files, 294 GB, in
 3 h 8 min: about 27 MB/s on average. That scan still read videos, audio, fonts and archives; they are skipped now,

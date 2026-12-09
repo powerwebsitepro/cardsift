@@ -19,12 +19,12 @@ internal static class CrashDumps
     public static bool LeaveOutHeap() => NativeMethods.WerSetFlags(NativeMethods.WerFaultReportingFlagNoHeap) >= 0;
 
     /// <summary>Excludes a pinned buffer from crash dumps. Returns false if refused (for example too many blocks).</summary>
-    public static bool Exclude(byte[] pinnedBuffer) =>
-        NativeMethods.WerRegisterExcludedMemoryBlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), (uint)pinnedBuffer.Length) >= 0;
+    public static bool Exclude(ArraySegment<byte> pinnedBuffer) =>
+        NativeMethods.WerRegisterExcludedMemoryBlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer.Array!, pinnedBuffer.Offset), (uint)pinnedBuffer.Count) >= 0;
 
     /// <summary>Undoes <see cref="Exclude"/>. Returns false if the buffer wasn't registered.</summary>
-    public static bool StopExcluding(byte[] pinnedBuffer) =>
-        NativeMethods.WerUnregisterExcludedMemoryBlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0)) >= 0;
+    public static bool StopExcluding(ArraySegment<byte> pinnedBuffer) =>
+        NativeMethods.WerUnregisterExcludedMemoryBlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer.Array!, pinnedBuffer.Offset)) >= 0;
 
     /// <summary>
     /// The environment variable that turned on .NET's own crash dumps for this process, or

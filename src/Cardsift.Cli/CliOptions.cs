@@ -1,3 +1,5 @@
+using Cardsift.Scanning;
+
 namespace Cardsift.Cli;
 
 /// <summary>Parsed command-line arguments.</summary>
@@ -8,6 +10,9 @@ internal sealed class CliOptions
     public List<string> Exclusions { get; } = [];
 
     public bool Fast { get; private set; }
+
+    /// <summary>Files read at the same time; <see langword="null"/> for the default.</summary>
+    public int? Threads { get; private set; }
 
     public bool Help { get; private set; }
 
@@ -22,6 +27,8 @@ internal sealed class CliOptions
         Options:
           --exclude <path>   Skip a folder or file. Can be repeated.
           --fast             Don't run in low-priority background mode.
+          --threads <n>      Read up to n files at the same time (1-16). Default 2,
+                             or 4 with --fast.
           --version          Show the version.
           -h, --help         Show this help.
 
@@ -61,6 +68,17 @@ internal sealed class CliOptions
                     break;
                 case "--fast":
                     options.Fast = true;
+                    break;
+                case "--threads":
+                    if (i + 1 >= args.Count
+                        || !int.TryParse(args[i + 1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int threads)
+                        || threads is < 1 or > ScanOptions.MaxThreads)
+                    {
+                        return (options, $"--threads needs a number from 1 to {ScanOptions.MaxThreads}.");
+                    }
+
+                    options.Threads = threads;
+                    i++;
                     break;
                 case "--version":
                     options.Version = true;

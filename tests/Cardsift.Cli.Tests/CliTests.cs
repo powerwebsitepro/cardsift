@@ -26,6 +26,33 @@ public class CliTests
     }
 
     [Fact]
+    public void Threads_default_to_null_and_can_be_set()
+    {
+        Assert.Null(CliOptions.Parse([@"C:\a"]).Options.Threads);
+        (CliOptions o, string? error) = CliOptions.Parse(["--threads", "8", @"C:\a"]);
+        Assert.Null(error);
+        Assert.Equal(8, o.Threads);
+        Assert.Equal([@"C:\a"], o.Targets);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("17")]
+    [InlineData("-1")]
+    [InlineData("four")]
+    [InlineData("")]
+    public void Bad_thread_counts_are_errors(string value)
+    {
+        Assert.Contains("--threads needs a number from 1 to 16", CliOptions.Parse(["--threads", value]).Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Threads_without_a_number_is_an_error()
+    {
+        Assert.NotNull(CliOptions.Parse(["--threads"]).Error);
+    }
+
+    [Fact]
     public void Bad_arguments_exit_with_3()
     {
         using var output = new StringWriter();

@@ -14,6 +14,21 @@ public sealed class ScanOptions
     /// <summary>Run in Windows background mode (low CPU, I/O and memory priority).</summary>
     public bool BackgroundMode { get; init; } = true;
 
+    /// <summary>
+    /// Files read at the same time, each by its own thread with its own read buffer. <see langword="null"/> (the default)
+    /// picks <see cref="FastThreads"/>, or <see cref="BackgroundThreads"/> in background mode.
+    /// </summary>
+    public int? ScanThreads { get; init; }
+
+    /// <summary>Files read at the same time when not in background mode, unless <see cref="ScanThreads"/> says otherwise.</summary>
+    public const int FastThreads = 4;
+
+    /// <summary>Files read at the same time in background mode, unless <see cref="ScanThreads"/> says otherwise.</summary>
+    public const int BackgroundThreads = 2;
+
+    /// <summary>Most files read at the same time.</summary>
+    public const int MaxThreads = 16;
+
     /// <summary>Folder for reports and logs. Defaults to <c>%USERPROFILE%\cardsift</c>; always excluded from the scan.</summary>
     public string OutputRoot { get; init; } = DefaultOutputRoot;
 
