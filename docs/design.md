@@ -4,7 +4,7 @@ cardsift is a command-line scanner that finds payment card numbers (PANs) and ma
 
 This document records the design decisions for the first phase, why each was made, the options that were considered and what is planned for later.
 
-Status: **Phase 1, in beta.** `0.1.0-beta.1` was released on 2026-12-07.
+Status: **Phase 1, in beta.** `0.1.0-beta.3` was released on 2026-12-09.
 
 ---
 

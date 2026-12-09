@@ -99,7 +99,7 @@
       "cardsift.scanning": {
         "type": "Project",
         "dependencies": {
-          "Cardsift.Detection": "[0.1.0-beta.1, )"
+          "Cardsift.Detection": "[0.1.0-beta.3, )"
         }
       }
     },

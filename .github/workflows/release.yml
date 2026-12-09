@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version tag to simulate, for example v0.1.0-beta.1"
+        description: "Version tag to simulate, for example v0.1.0-beta.3"
         required: true
-        default: v0.1.0-beta.2
+        default: v0.1.0-beta.3
 
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
         shell: pwsh
         run: |
           if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$') {
-            throw "Tag must look like v0.1.0 or v0.1.0-beta.1, not '$env:TAG'."
+            throw "Tag must look like v0.1.0 or v0.1.0-beta.3, not '$env:TAG'."
           }
           $version = $Matches[1]
           $pre = if ($version.Contains('-')) { 'true' } else { 'false' }
