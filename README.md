@@ -1,6 +1,6 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg"><img src="docs/assets/logo-light.svg" alt="" width="48" height="48" align="absmiddle"></picture> cardsift
 
-> **Beta.** Download [cardsift 0.1.0-beta.3](https://github.com/powerwebsitepro/cardsift/releases/tag/v0.1.0-beta.3). Beta testers, see the [beta testing guide](docs/beta-testing.md).
+> **Beta.** Download the latest beta from [Releases](https://github.com/powerwebsitepro/cardsift/releases). Beta testers, see the [beta testing guide](docs/beta-testing.md).
 
 cardsift scans a Windows computer for payment card numbers (PANs) and magnetic stripe track 1 and track 2 data, and writes a report of where it found them. Full card numbers are never written to the report, the console or the logs.
 
@@ -23,7 +23,7 @@ cardsift --threads 1          # read one file at a time (default 2, or 4 with --
 While it runs, one line shows how far along the scan is, the estimated time left and the file being read. The estimate appears once cardsift has listed all the folders (it never reads a file to do that) and the scan has run for 30 seconds. Press P to pause the scan (for example, to free the disk for a while) and P again to resume; time spent paused is left out of the estimate. Ctrl+C stops the scan, even while paused, and still writes the summary. While it scans, Windows won't go to sleep for being idle (the screen can still turn off); closing a laptop's lid still puts it to sleep, and the scan carries on when it wakes.
 
 ```text
-cardsift 0.1.0-beta.3
+cardsift 1.2.3
 Scan started:     2026-12-06 21:40:12
 Press P to pause, Ctrl+C to stop.
 42% done, about 1 h 5 min left | C:\Users\pat\Documents\exports\orders.csv
