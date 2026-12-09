@@ -11,6 +11,21 @@ public class RulesTests
         Assert.NotNull(PathRules.ValidateTarget(target));
     }
 
+    [Theory]
+    [InlineData(@"D:\data")]
+    [InlineData(@"\\server\share\data")]
+    public void Other_drives_and_network_paths_say_only_c_is_supported(string target)
+    {
+        Assert.Equal($@"Only folders and files on C:\ are supported in this version: {target}", PathRules.ValidateTarget(target));
+    }
+
+    [Fact]
+    public void Missing_target_says_not_found()
+    {
+        string missing = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Assert.Equal($"Not found: {missing}", PathRules.ValidateTarget(missing));
+    }
+
     [Fact]
     public void Folder_on_c_is_accepted()
     {
