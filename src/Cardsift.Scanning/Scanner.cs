@@ -8,7 +8,10 @@ namespace Cardsift.Scanning;
 /// <summary>Receives progress while a scan runs.</summary>
 public interface IScanProgress
 {
-    /// <summary>Called before each file is read. The path is already redacted.</summary>
+    /// <summary>
+    /// Called for each file, in the order files are listed, before its results are recorded. Files are read a few at
+    /// a time, so the file may already be read or still being read. The path is already redacted.
+    /// </summary>
     void CurrentFile(string redactedPath, ScanProgress progress);
 }
 
@@ -81,9 +84,11 @@ public static class Scanner
             ? BackupRights.TryEnable()
             : null;
         var details = new FileDetailsReader();
-        using var fileScanner = options.OpenFileOverride is { } open ? new FileScanner(open)
+        Func<FileScanner> createScanner = () => options.OpenFileOverride is { } open ? new FileScanner(open)
             : backupRights is not null ? new FileScanner(BackupRights.Open)
             : new FileScanner();
+        int threads = Math.Clamp(options.ScanThreads ?? (options.BackgroundMode ? ScanOptions.BackgroundThreads : ScanOptions.FastThreads), 1, ScanOptions.MaxThreads);
+        using var workers = new FileScanWorkers(threads, createScanner, options.Pause, cancellation);
 
         // Only needed for the console's "time left"; counting lists folders but never reads files.
         ScanPause? pause = options.Pause;
@@ -94,7 +99,7 @@ public static class Scanner
         try
         {
             bool background = options.BackgroundMode && NativeMethods.EnterBackgroundMode();
-            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffer excluded {fileScanner.ExcludedFromCrashDumps}. Page file: read buffer locked in RAM {fileScanner.LockedInMemory}. Idle sleep held off {awake.Active}");
+            log.Write($"Crash dumps: heap left out {heapLeftOut}; read buffers excluded {workers.Scanners.All(s => s.ExcludedFromCrashDumps)}. Page file: read buffers locked in RAM {workers.Scanners.All(s => s.LockedInMemory)}. Scanning threads {threads}. Idle sleep held off {awake.Active}");
             if (CrashDumps.DotNetDumpSetting() is { } dumpVariable)
             {
                 log.Write($"Warning: {dumpVariable}=1 turns on .NET crash dumps; a crash could write file contents to disk.");
@@ -104,28 +109,30 @@ public static class Scanner
             log.Write($"cardsift {Version} started; run mode {runMode}; background mode {background}; backup rights {backupRights is not null}; last-access updates {lastAccess}");
             report.WriteScan(Version, started, runMode, targets, exclusions, background, backupRights is not null, lastAccess);
 
+            // Files are read ahead of the report by the workers. Up to this many walk items wait to be recorded, in
+            // walk order, so the report comes out in the same order whatever the number of threads.
+            var pending = new Queue<(WalkItem Item, FileScanWorkers.Job? Job)>();
+            int window = threads * 4;
             foreach (WalkItem item in FileWalker.Walk(targets, exclusions))
             {
                 cancellation.ThrowIfCancellationRequested();
                 pause?.WaitWhilePaused(cancellation);
-                switch (item.Kind)
+                FileScanWorkers.Job? job = null;
+                if (item.Kind == WalkItemKind.File)
                 {
-                    case WalkItemKind.LinkSkipped:
-                        result.LinksSkipped++;
-                        break;
-                    case WalkItemKind.NotScanned:
-                        RecordNotScanned(item.Path, item.Reason, runMode, report, result);
-                        break;
-                    case WalkItemKind.Error:
-                        RecordError(item.Path, item.Error!, report, log, result);
-                        break;
-                    default:
-                        ScanProgress state = progress is null ? default
-                            : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed - (pause?.PausedTime ?? TimeSpan.Zero));
-                        ScanFile(item.Path, item.FinalPath, fileScanner, details, report, log, result, runMode, progress, state, pause, cancellation);
-                        bytesDone += item.Length;
-                        break;
+                    job = workers.Start(item.Path, item.FinalPath);
                 }
+
+                pending.Enqueue((item, job));
+                while (pending.Count > 0 && (pending.Count > window || pending.Peek().Job is not { } head || head.Done.Task.IsCompleted))
+                {
+                    Collect(pending.Dequeue());
+                }
+            }
+
+            while (pending.Count > 0)
+            {
+                Collect(pending.Dequeue());
             }
 
             // Files skipped for an expected reason (locked, access denied, ...) are listed as not_scanned but
@@ -145,6 +152,8 @@ public static class Scanner
             TryLog(log, $"Scan failed: {ex}");
         }
 
+        workers.Dispose(); // stops any file still being read after an interruption, and wipes the read buffers
+
         try
         {
             result.Finished = DateTimeOffset.Now;
@@ -159,20 +168,55 @@ public static class Scanner
         }
 
         return result;
+
+        ScanProgress CurrentProgress() => progress is null ? default
+            : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed - (pause?.PausedTime ?? TimeSpan.Zero));
+
+        void RecordWalkItem(WalkItem item)
+        {
+            switch (item.Kind)
+            {
+                case WalkItemKind.LinkSkipped:
+                    result.LinksSkipped++;
+                    break;
+                case WalkItemKind.NotScanned:
+                    RecordNotScanned(item.Path, item.Reason, runMode, report, result);
+                    break;
+                default:
+                    RecordError(item.Path, item.Error!, report, log, result);
+                    break;
+            }
+        }
+
+        void Collect((WalkItem Item, FileScanWorkers.Job? Job) entry)
+        {
+            if (entry.Job is not { } job)
+            {
+                RecordWalkItem(entry.Item);
+                return;
+            }
+
+            progress?.CurrentFile(Redactor.Redact(job.Path), CurrentProgress());
+            var findings = new FileFindings(job.Path, details, report, result);
+            FileScanResult outcome = FileScanWorkers.Collect(job, findings.Add, cancellation);
+            RecordOutcome(job.Path, outcome, findings, report, log, result, runMode);
+            bytesDone += entry.Item.Length;
+        }
     }
 
-    private static void ScanFile(string path, string? finalPath, FileScanner scanner, FileDetailsReader detailsReader, ReportWriter report,
-        ScanLog log, ScanResult result, RunMode runMode, IScanProgress? progress, ScanProgress state, ScanPause? pause,
-        CancellationToken cancellation)
+    /// <summary>Writes a file's findings to the report as they come and counts them.</summary>
+    private sealed class FileFindings(string path, FileDetailsReader detailsReader, ReportWriter report, ScanResult result)
     {
-        progress?.CurrentFile(Redactor.Redact(path), state);
-        FileDetails? details = null; // read once, only for files with findings
-        long count = 0;
-        Finding? first = null;
-        FileScanResult outcome = scanner.Scan(path, f =>
+        private FileDetails? _details; // read once, only for files with findings
+
+        public long Count { get; private set; }
+
+        public Finding? First { get; private set; }
+
+        public void Add(Finding f)
         {
-            details ??= detailsReader.Read(path);
-            report.WriteFinding(path, f, details.Value);
+            _details ??= detailsReader.Read(path);
+            report.WriteFinding(path, f, _details.Value);
             result.Findings++;
             switch (f.Confidence)
             {
@@ -187,13 +231,17 @@ public static class Scanner
                     break;
             }
 
-            count++;
-            if (first is null || f.Confidence < first.Confidence)
+            Count++;
+            if (First is null || f.Confidence < First.Confidence)
             {
-                first = f; // the first finding at the best level seen so far
+                First = f; // the first finding at the best level seen so far
             }
-        }, cancellation, pause, finalPath);
+        }
+    }
 
+    private static void RecordOutcome(string path, FileScanResult outcome, FileFindings findings, ReportWriter report, ScanLog log,
+        ScanResult result, RunMode runMode)
+    {
         if (outcome.IsImage)
         {
             result.ImagesSkipped++;
@@ -226,11 +274,11 @@ public static class Scanner
             return;
         }
 
-        if (first is not null)
+        if (findings.First is { } first)
         {
             result.FilesWithFindings++;
             result.AddFindingFile(new FileWithFindings(
-                Redactor.Redact(path), count, first.MaskedPan, first.Line, first.ByteOffset, first.Confidence));
+                Redactor.Redact(path), findings.Count, first.MaskedPan, first.Line, first.ByteOffset, first.Confidence));
         }
 
         result.BytesScanned += outcome.Bytes;

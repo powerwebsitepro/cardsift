@@ -1,5 +1,6 @@
 namespace Cardsift.Scanning.Tests;
 
+[Collection(WorkingSetTestGroup.Name)] // measures the process-wide working set
 public class MemoryLockTests
 {
     [Fact]
@@ -67,5 +68,52 @@ public class MemoryLockTests
         Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint after, out _));
         // Other tests lock buffers in parallel, so allow for a few of theirs; 50 leaked buffers would be 50+ MB.
         Assert.True(after < before + (16u * 1024 * 1024), $"{before} -> {after}");
+    }
+
+    [Fact]
+    public void Scanners_that_live_side_by_side_all_unlock()
+    {
+        // Pinned arrays allocated one after another can share a page. Each read buffer must have its pages to itself,
+        // or unlocking one would unlock its neighbour's first page and the neighbour's own unlock would fail.
+        IntPtr process = NativeMethods.GetCurrentProcessHandle();
+        new FileScanner().Dispose(); // warm up
+        Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint before, out _));
+        for (int round = 0; round < 5; round++)
+        {
+            FileScanner[] scanners = [.. Enumerable.Range(0, 16).Select(_ => new FileScanner())];
+            bool[] locked = [.. scanners.Select(s => s.LockedInMemory)];
+            Array.ForEach(scanners, s => s.Dispose());
+            Assert.All(locked, Assert.True);
+        }
+
+        Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint after, out _));
+        Assert.True(after < before + (2u * 1024 * 1024), $"{before} -> {after}"); // 40 leaked buffers would be 40+ MB
+    }
+
+    [Fact]
+    public void A_scan_on_many_threads_gives_the_working_set_room_back()
+    {
+        IntPtr process = NativeMethods.GetCurrentProcessHandle();
+        using var t = new TempFolder();
+        t.Write("a.txt", "nothing");
+        ScanResult Scan() => Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.StandardUser,
+            BackupRightsOverride = false,
+            ScanThreads = 8,
+        }, null, CancellationToken.None);
+
+        Scan(); // warm up
+        Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint before, out _));
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.Equal(1, Scan().FilesScanned);
+        }
+
+        Assert.True(NativeMethods.GetProcessWorkingSetSize(process, out nuint after, out _));
+        Assert.True(after < before + (16u * 1024 * 1024), $"{before} -> {after}"); // 80 leaked buffers would be 80+ MB
     }
 }

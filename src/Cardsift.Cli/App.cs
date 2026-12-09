@@ -47,6 +47,7 @@ internal static class App
             Targets = targets,
             Exclusions = cli.Exclusions,
             BackgroundMode = !cli.Fast,
+            ScanThreads = cli.Threads,
             OutputRoot = outputRoot ?? ScanOptions.DefaultOutputRoot,
             RunModeOverride = runMode,
         };

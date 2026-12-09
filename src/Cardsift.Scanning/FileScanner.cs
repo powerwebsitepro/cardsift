@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Cardsift.Detection;
 
@@ -29,7 +30,11 @@ internal sealed class FileScanner : IDisposable
         Options = FileOptions.SequentialScan,
     };
 
-    private readonly byte[] _buffer = GC.AllocateUninitializedArray<byte>(BufferSize, pinned: true);
+    // The read buffer is a page-aligned window inside a pinned array one page larger, so it has its pages to itself.
+    // Two pinned arrays can share the page where one ends and the next begins; locking one and unlocking the other
+    // would then unlock the page they share, and the second unlock would fail and leave its pages locked.
+    private readonly byte[] _storage = GC.AllocateUninitializedArray<byte>(BufferSize + Environment.SystemPageSize, pinned: true);
+    private readonly ArraySegment<byte> _buffer;
     private readonly DetectionSession _session = new();
     private readonly List<Finding> _findings = [];
     private readonly Func<string, Stream> _open;
@@ -43,7 +48,10 @@ internal sealed class FileScanner : IDisposable
     internal FileScanner(Func<string, Stream> open)
     {
         _open = open;
-        CryptographicOperations.ZeroMemory(_buffer);
+        CryptographicOperations.ZeroMemory(_storage);
+        int page = Environment.SystemPageSize;
+        long address = Marshal.UnsafeAddrOfPinnedArrayElement(_storage, 0);
+        _buffer = new ArraySegment<byte>(_storage, (int)((page - (address % page)) % page), BufferSize);
         ExcludedFromCrashDumps = CrashDumps.Exclude(_buffer);
         LockedInMemory = MemoryLock.TryLock(_buffer);
     }
@@ -97,7 +105,7 @@ internal sealed class FileScanner : IDisposable
         {
             _session.Reset();
             int n;
-            while ((n = stream.Read(_buffer, 0, _buffer.Length)) > 0)
+            while ((n = stream.Read(_storage, _buffer.Offset, _buffer.Count)) > 0)
             {
                 used = Math.Max(used, n);
                 if (total == 0)
@@ -174,7 +182,7 @@ internal sealed class FileScanner : IDisposable
 
     public void Dispose()
     {
-        CryptographicOperations.ZeroMemory(_buffer);
+        CryptographicOperations.ZeroMemory(_storage);
         if (ExcludedFromCrashDumps)
         {
             _ = CrashDumps.StopExcluding(_buffer);

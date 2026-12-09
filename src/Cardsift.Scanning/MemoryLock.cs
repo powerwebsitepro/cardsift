@@ -21,11 +21,14 @@ internal static class MemoryLock
     // would both start from the same minimum, raise it by one buffer instead of two, and one lock would fail.
     private static readonly Lock Gate = new();
 
-    /// <summary>Locks a pinned buffer in RAM. Returns false if Windows refuses.</summary>
-    public static bool TryLock(byte[] pinnedBuffer)
+    /// <summary>
+    /// Locks a pinned buffer in RAM. Returns false if Windows refuses. Windows locks whole pages, so the buffer should
+    /// have its pages to itself: unlocking a buffer also unlocks any page it shares with another locked buffer.
+    /// </summary>
+    public static bool TryLock(ArraySegment<byte> pinnedBuffer)
     {
         IntPtr process = NativeMethods.GetCurrentProcessHandle();
-        nuint size = (nuint)pinnedBuffer.Length;
+        nuint size = (nuint)pinnedBuffer.Count;
         lock (Gate)
         {
             if (!NativeMethods.GetProcessWorkingSetSize(process, out nuint min, out nuint max)
@@ -34,7 +37,7 @@ internal static class MemoryLock
                 return false;
             }
 
-            if (NativeMethods.VirtualLock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), size))
+            if (NativeMethods.VirtualLock(Address(pinnedBuffer), size))
             {
                 return true;
             }
@@ -45,12 +48,12 @@ internal static class MemoryLock
     }
 
     /// <summary>Undoes <see cref="TryLock"/>. Returns false if the buffer wasn't locked.</summary>
-    public static bool Unlock(byte[] pinnedBuffer)
+    public static bool Unlock(ArraySegment<byte> pinnedBuffer)
     {
-        nuint size = (nuint)pinnedBuffer.Length;
+        nuint size = (nuint)pinnedBuffer.Count;
         lock (Gate)
         {
-            if (!NativeMethods.VirtualUnlock(Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer, 0), size))
+            if (!NativeMethods.VirtualUnlock(Address(pinnedBuffer), size))
             {
                 return false;
             }
@@ -59,6 +62,9 @@ internal static class MemoryLock
             return true;
         }
     }
+
+    private static IntPtr Address(ArraySegment<byte> pinnedBuffer) =>
+        Marshal.UnsafeAddrOfPinnedArrayElement(pinnedBuffer.Array!, pinnedBuffer.Offset);
 
     // Lowers the minimum working set by what TryLock added, so creating many scanners doesn't keep raising it.
     private static bool ShrinkMinimum(IntPtr process, nuint size) =>

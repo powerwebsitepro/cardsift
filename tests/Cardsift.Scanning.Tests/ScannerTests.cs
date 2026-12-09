@@ -10,9 +10,12 @@ namespace Cardsift.Scanning.Tests;
 public class ScannerTests
 {
     private static ScanResult Run(TempFolder t, IReadOnlyList<string>? exclusions = null,
-        RunMode mode = RunMode.StandardUser, string? target = null, CancellationToken cancellation = default) =>
+        RunMode mode = RunMode.StandardUser, string? target = null, int threads = 1, Func<string, Stream>? open = null,
+        CancellationToken cancellation = default) =>
         Scanner.Run(new ScanOptions
         {
+            ScanThreads = threads,
+            OpenFileOverride = open,
             Targets = [target ?? t.Data],
             Exclusions = exclusions ?? [],
             BackgroundMode = false,
@@ -76,6 +79,145 @@ public class ScannerTests
         Assert.False(binary.TryGetProperty("line", out _));
 
         Assert.Single(findings, f => f.GetProperty("kind").GetString() == "track2");
+    }
+
+    [Fact]
+    public void Several_threads_write_the_same_report_as_one()
+    {
+        using var t = new TempFolder();
+        for (int i = 0; i < 60; i++)
+        {
+            string card = TestCards.All[i % TestCards.All.Length];
+            t.Write(Path.Join($"d{i % 7}", $"f{i:D3}.txt"), i % 3 == 0 ? $"line\npaid {card} and {card}\n" : "nothing here 2025-01-01");
+        }
+
+        t.WriteBytes(@"d1\pic.png", [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0]);
+        t.WriteBytes(@"d2\doc.pdf", Encoding.ASCII.GetBytes($"%PDF-1.7 {TestCards.Visa}"));
+
+        ScanResult one = Run(t, threads: 1);
+        ScanResult four = Run(t, threads: 4);
+
+        static IEnumerable<string> Body(ScanResult r) =>
+            Records(r).Where(x => x.GetProperty("type").GetString() is not ("scan" or "summary")).Select(x => x.GetRawText());
+
+        Assert.Equal(Body(one), Body(four));
+        Assert.Equal(one.Findings, four.Findings);
+        Assert.Equal(one.FilesScanned, four.FilesScanned);
+        Assert.Equal(one.FilesWithFindings, four.FilesWithFindings);
+        Assert.Equal(one.Containers, four.Containers);
+        Assert.Equal(one.ImagesSkipped, four.ImagesSkipped);
+        Assert.Equal(one.BytesScanned, four.BytesScanned);
+        Assert.Equal(one.FindingFiles, four.FindingFiles);
+        Assert.Equal(ScanStatus.Complete, four.Status);
+    }
+
+    [Fact]
+    public void Several_threads_record_a_failing_file_and_go_on()
+    {
+        using var t = new TempFolder();
+        for (int i = 0; i < 20; i++)
+        {
+            t.Write($"f{i:D2}.txt", i == 5 ? $"paid {TestCards.Visa}" : "nothing");
+        }
+
+        ScanResult r = Run(t, threads: 3, open: path =>
+            path.EndsWith("f10.txt", StringComparison.Ordinal) ? throw new InvalidOperationException("boom") : File.OpenRead(path));
+
+        Assert.Equal(ScanStatus.Incomplete, r.Status);
+        Assert.Equal(1, r.ScanErrors);
+        Assert.Equal(19, r.FilesScanned);
+        Assert.Equal(1, r.Findings);
+    }
+
+    [Fact]
+    public void Files_with_more_findings_than_a_worker_holds_are_reported_whole_and_in_order()
+    {
+        using var t = new TempFolder();
+        int perFile = (FileScanWorkers.FindingsHeld * 3) + 7;
+        string many = string.Concat(Enumerable.Repeat($"{TestCards.GeneratedVisa}\n", perFile));
+        for (int i = 0; i < 6; i++)
+        {
+            t.Write($"f{i}.txt", many);
+        }
+
+        ScanResult r = Run(t, threads: 3);
+
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(6L * perFile, r.Findings);
+        List<string> paths = [.. OfType(Records(r), "finding").Select(f => Path.GetFileName(f.GetProperty("path").GetString()!))];
+        Assert.Equal(Enumerable.Range(0, 6).SelectMany(i => Enumerable.Repeat($"f{i}.txt", perFile)), paths);
+        List<long> lines = [.. OfType(Records(r), "finding").Take(perFile).Select(f => f.GetProperty("line").GetInt64())];
+        Assert.Equal(Enumerable.Range(1, perFile).Select(i => (long)i), lines);
+    }
+
+    [Fact]
+    public async Task Many_files_with_many_findings_never_hang_the_scan()
+    {
+        // Every worker can be waiting for the scan's thread to take its findings while more files wait to be read:
+        // handing out the next file must never keep the scan's thread from taking them.
+        using var t = new TempFolder();
+        int perFile = FileScanWorkers.FindingsHeld + 100;
+        string many = string.Concat(Enumerable.Repeat($"{TestCards.GeneratedVisa}\n", perFile));
+        for (int i = 0; i < 30; i++)
+        {
+            t.Write($"f{i:D2}.txt", many);
+        }
+
+        Task<ScanResult> scan = Task.Run(() => Run(t, threads: 2));
+        Assert.Same(scan, await Task.WhenAny(scan, Task.Delay(TimeSpan.FromSeconds(60))));
+        ScanResult r = await scan;
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal(30L * perFile, r.Findings);
+    }
+
+    [Theory]
+    [InlineData(null, false, 4)]
+    [InlineData(1, false, 1)]
+    [InlineData(3, false, 3)]
+    [InlineData(99, false, 16)]
+    [InlineData(-5, false, 1)]
+    public void Thread_count_is_logged(int? requested, bool background, int expected)
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "nothing");
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = background,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.StandardUser,
+            BackupRightsOverride = false,
+            ScanThreads = requested,
+        }, null, CancellationToken.None);
+
+        Assert.Equal(1, r.FilesScanned);
+        Assert.Contains($"Scanning threads {expected}.", File.ReadAllText(r.LogPath), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Several_threads_stop_when_cancelled()
+    {
+        using var t = new TempFolder();
+        for (int i = 0; i < 50; i++)
+        {
+            t.Write($"f{i:D2}.txt", "nothing");
+        }
+
+        using var cts = new CancellationTokenSource();
+        int opened = 0;
+        ScanResult r = Run(t, threads: 4, cancellation: cts.Token, open: path =>
+        {
+            if (Interlocked.Increment(ref opened) == 10)
+            {
+                cts.Cancel();
+            }
+
+            return File.OpenRead(path);
+        });
+
+        Assert.Equal(ScanStatus.Interrupted, r.Status);
+        Assert.True(r.FilesScanned < 50);
+        Assert.Equal("summary", Records(r)[^1].GetProperty("type").GetString());
     }
 
     [Fact]
