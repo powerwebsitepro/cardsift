@@ -124,7 +124,7 @@ internal sealed class FileScanWorkers : IDisposable
 
                 // Read on this thread. The task records how the read ended, including anything thrown that isn't about
                 // the file (cancellation, running out of memory), and the scan's thread rethrows it from Collect.
-                var read = new Task<FileScanResult>(() => scanner.Scan(job.Path, f =>
+                using var read = new Task<FileScanResult>(() => scanner.Scan(job.Path, f =>
                 {
                     while (!findings.TryWrite(f))
                     {
