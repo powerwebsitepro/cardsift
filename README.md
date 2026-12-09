@@ -53,7 +53,7 @@ Scan complete.
 
 Run it as administrator to scan files your account can't normally read. As administrator, cardsift uses Windows backup rights (read only, the way backup programs work), so even files whose permissions shut out administrators are scanned. Without administrator rights it runs a limited scan and skips those files.
 
-Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`. Each finding in the report includes the masked number, the file's path, last-modified time, size and owner.
+Reports are saved in `%USERPROFILE%\cardsift\reports\` as JSON Lines. Logs are saved in `%USERPROFILE%\cardsift\logs\`. That folder and the running `cardsift.exe` (which contains the published test card numbers) are never scanned; the report lists both as exclusions. Each finding in the report includes the masked number, the file's path, last-modified time, size and owner.
 
 Each finding also has a confidence level, so real card data stands out from look-alikes:
 

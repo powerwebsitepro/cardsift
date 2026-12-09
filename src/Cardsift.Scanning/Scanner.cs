@@ -63,7 +63,8 @@ public static class Scanner
 
         string outputRoot = PathRules.Normalize(options.OutputRoot);
         string[] targets = [.. options.Targets.Select(PathRules.Normalize)];
-        string[] exclusions = [.. options.Exclusions.Select(PathRules.Normalize).Append(outputRoot).Distinct(StringComparer.OrdinalIgnoreCase)];
+        string[] own = options.ProgramFile is { } program ? [outputRoot, PathRules.Normalize(program)] : [outputRoot];
+        string[] exclusions = [.. options.Exclusions.Select(PathRules.Normalize).Concat(own).Distinct(StringComparer.OrdinalIgnoreCase)];
 
         FileStream reportStream;
         FileStream logStream;

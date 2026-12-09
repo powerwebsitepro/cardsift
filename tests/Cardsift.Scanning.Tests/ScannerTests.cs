@@ -267,6 +267,30 @@ public class ScannerTests
     }
 
     [Fact]
+    public void Own_program_file_is_skipped_and_recorded_last()
+    {
+        using var t = new TempFolder();
+        string program = t.Write("cardsift (1).exe", TestCards.Visa); // its test card list, under a browser's download name
+        t.Write("other.exe", TestCards.Amex);
+        string skip = Path.Join(t.Data, "skip");
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            Exclusions = [skip],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            ProgramFile = program,
+            RunModeOverride = RunMode.StandardUser,
+            BackupRightsOverride = false,
+        }, null, default);
+
+        List<JsonElement> records = Records(r);
+        Assert.Equal(1, r.Findings);
+        Assert.EndsWith("other.exe", OfType(records, "finding").Single().GetProperty("path").GetString(), StringComparison.Ordinal);
+        Assert.Equal([skip, t.Output, program], records[0].GetProperty("exclusions").EnumerateArray().Select(e => e.GetString()));
+    }
+
+    [Fact]
     public void Each_scan_writes_a_new_report()
     {
         using var t = new TempFolder();
