@@ -45,7 +45,7 @@ public sealed class ScanSetupException : Exception
 /// <summary>Runs a scan: walks files, scans them, writes the report and log.</summary>
 public static class Scanner
 {
-    /// <summary>cardsift version, for example <c>0.1.0-beta.3</c>.</summary>
+    /// <summary>cardsift version, for example <c>1.2.3-beta.4</c>.</summary>
     public static string Version { get; } =
         (typeof(Scanner).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0")
             .Split('+')[0];

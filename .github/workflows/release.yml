@@ -12,9 +12,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Version tag to simulate, for example v0.1.0-beta.3"
+        description: "Version tag to simulate, for example v1.2.3-beta.4. It must match <Version> in Directory.Build.props."
         required: true
-        default: v0.1.0-beta.3
 
 permissions:
   contents: read
@@ -27,7 +26,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag || 'v0.0.0-dryrun' }}
+      # Empty for a pull request: the version step then takes the version from Directory.Build.props.
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
@@ -44,10 +44,19 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$') {
-            throw "Tag must look like v0.1.0 or v0.1.0-beta.3, not '$env:TAG'."
+          # Directory.Build.props holds the version, so local builds show it too. The build below sets the version
+          # from the tag, so a tag that doesn't match the file would otherwise go unnoticed.
+          $props = (Select-Xml -Path Directory.Build.props -XPath '/Project/PropertyGroup/Version').Node.InnerText
+          $tag = if ($env:TAG) { $env:TAG } else { "v$props" }
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?)$') {
+            throw "Tag must look like v1.2.3 or v1.2.3-beta.4, not '$tag'."
           }
           $version = $Matches[1]
+          if ($version -ne $props) {
+            throw "Tag $tag doesn't match <Version>$props</Version> in Directory.Build.props. Update the version in a PR first, then tag."
+          }
+          "Version $version (tag $tag)"
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           $pre = if ($version.Contains('-')) { 'true' } else { 'false' }
           "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -97,8 +106,8 @@ jobs:
       - name: Check release notes
         shell: pwsh
         run: |
-          $notes = "docs/release-notes/$env:TAG.md"
-          if (Test-Path $notes) { "Release notes: $notes" } else { "No written notes for $env:TAG; only generated notes will be used." }
+          $notes = "docs/release-notes/$env:RELEASE_TAG.md"
+          if (Test-Path $notes) { "Release notes: $notes" } else { "No written notes for $env:RELEASE_TAG; only generated notes will be used." }
 
       # The publish job takes the build from here; for a dry run, this is where to download it.
       - name: Upload build
