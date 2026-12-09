@@ -18,7 +18,7 @@ A number only gets through if two filters let it:
 | GTIN-14 case codes with indicator 3 (`30x…`) | 14 | Diners 300–305 | ~10% | **high** |
 | French IBANs printed in groups (`FR76 3000 6000 0112 3456 7890 189`) | 16 in groups of 4 | `3000…`, Diners | ~10% | low with the list rule (PR #38), high without it |
 | Chinese resident ID (Gansu `62…`, Jiangxi `36…`) | 18 | UnionPay 62, Diners 36 | ~10% | low (18 digits) |
-| 64-bit IDs or hashes printed as decimals | 19 | `4` (Visa-19), `62`, `36`, `3528–3589` | ~10% | low (19 digits) |
+| 64-bit IDs or hashes printed as decimals, such as the `FormSign` values in Edge's `Autofill\...\v1FieldTypes.json` (the same 40 on every PC) | 19 | `4` (Visa-19), `62`, `36`, `3528–3589` | ~10% | low (19 digits) |
 | Random 16-digit database IDs, order and account numbers | 16 | `4`, `51–55`, `62`, `65`… | ~10% | **high** |
 | US bank account numbers (8–17 digits) | 16 | any card prefix | ~10% | **high** |
 | Mobile subscriber IDs (IMSI) with Caribbean country codes 34x/37x | 15 | Amex 34/37 | ~10% | **high** (rare) |
@@ -27,11 +27,13 @@ A number only gets through if two filters let it:
 
 ### Seen in a full scan (December 2026)
 
-Still rated **high** by the current rules after a full `C:\` scan of the owner's PC; everything else rated high there was the owner's own test data.
+Still rated **high** by the current rules after full `C:\` scans of the owner's PC and a beta tester's PC; everything else rated high on the owner's PC was the owner's own test data.
 
 | Look-alike | Where | Context |
 |---|---|---|
-| Sentry project IDs (16 digits) | Adobe Acrobat web resources (`dc-sdk-*-manifest.js` and others) | the path of an error-reporting URL: `https://<key>@o<org>.ingest.sentry.io/<project>` |
+| Sentry project IDs (16 digits) | Adobe Acrobat web resources (`dc-sdk-*-manifest.js` and others); the same number on both PCs | the path of an error-reporting URL: `https://<key>@o<org>.ingest.sentry.io/<project>` |
+| 64-bit registry values written as decimals (16 digits) | Windows Update downloads (`SoftwareDistribution\Download\...\*.manifest`), for example Windows Security's `GracePeriodStates` | `<registryValue name="..." valueType="REG_QWORD" value="<16 digits>" />` |
+| 64-bit hex IDs that happen to have no letters (16 digits) | Windows diagnostics settings (`ProgramData\Microsoft\Diagnosis\DownloadedSettings\utc.allow.json` and `.bk`); the same number on both PCs | JSON patch entries `{"op":"add","path":"/settings/UTCAllow:::<16 hex digits>","value":2}`: the file lists tens of thousands of these IDs, so a few are all 0–9 and pass Luhn |
 | Random number seeds (15–16 digits) | SciPy source and tests | `np.random.default_rng(<seed>)` |
 | PostgreSQL object IDs in groups of four | `postgres.bki` (PostgreSQL and Anaconda) | catalog rows such as `insert ( 1234 ... 1234 1234 1234 1234 - - ... )`: four 4-digit IDs in a row with single-digit fields around them, so the list rule doesn't apply |
 | Pipe-separated values | Edge cache (a Bing page) | `u="12\|1234\|<16 digits>\|<letters>"`: kept high on purpose, because card numbers in pipe-separated exports look the same |
