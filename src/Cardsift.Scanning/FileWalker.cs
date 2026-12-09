@@ -107,7 +107,7 @@ internal static class FileWalker
 
                         entry = entries.Current;
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (BelongsToFolder(ex))
                     {
                         failure = FromException(directory, ex);
                         break;
@@ -153,11 +153,17 @@ internal static class FileWalker
                 ListOptions).GetEnumerator();
             return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (BelongsToFolder(ex))
         {
             return FromException(directory, ex);
         }
     }
+
+    /// <summary>
+    /// A failure to list this one folder, recorded so the scan goes on with the next. Cancellation stops the scan, and
+    /// running out of memory isn't about the folder: both go to the scan's own handler, which still writes a summary.
+    /// </summary>
+    internal static bool BelongsToFolder(Exception ex) => ex is not (OperationCanceledException or OutOfMemoryException);
 
     // A folder that can't be opened for the check is listed as before: the listing reports why it fails, and
     // every file found is still checked when it's opened.
