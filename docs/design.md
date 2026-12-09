@@ -80,6 +80,7 @@ All levels are reported and count as card data found (exit code 1): a low-confid
 | `--exclude <path>` (repeatable), recorded in the report | The user decides what to skip and the report shows it. | Built-in skip lists. |
 | **Nothing is skipped automatically**, not even `C:\Windows` | Card data turns up in unexpected places; silent skips make results untrustworthy. | Skip system folders by default. |
 | The `%USERPROFILE%\cardsift` folder is always skipped and recorded as an exclusion | The scanner must not find its own reports. | Refuse to write a report inside a scanned folder — rejected because it conflicts with the default full scan. |
+| cardsift's own program file (the running `cardsift.exe`, whatever it's named) is always skipped and recorded as an exclusion | It contains the published test card numbers, so every scan reported it. Other copies of cardsift are still scanned. | Store the test numbers in a form the detector doesn't match, which would also quiet other copies — not chosen for now (owner decision: skip the program file). When `dotnet.exe` runs cardsift, nothing is skipped: that file isn't cardsift's. |
 
 ### 2.4 Windows file handling
 

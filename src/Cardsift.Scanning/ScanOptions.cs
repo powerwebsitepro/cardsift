@@ -32,6 +32,29 @@ public sealed class ScanOptions
     /// <summary>Folder for reports and logs. Defaults to <c>%USERPROFILE%\cardsift</c>; always excluded from the scan.</summary>
     public string OutputRoot { get; init; } = DefaultOutputRoot;
 
+    /// <summary>
+    /// cardsift's own program file, skipped and recorded as an exclusion: it contains the published test card numbers,
+    /// so every scan would otherwise report it. <see langword="null"/> skips nothing; the command line passes
+    /// <see cref="RunningProgram"/>.
+    /// </summary>
+    public string? ProgramFile { get; init; }
+
+    /// <summary>
+    /// The running program file when it is cardsift's own, such as the published <c>cardsift.exe</c> under any name;
+    /// <see langword="null"/> when a shared host such as <c>dotnet.exe</c> runs cardsift.
+    /// </summary>
+    public static string? RunningProgram => OwnProgramFile(Environment.ProcessPath, AppContext.BaseDirectory);
+
+    /// <summary>
+    /// <paramref name="processPath"/> when it is in the app's own folder, <paramref name="appFolder"/>. A shared host
+    /// lives elsewhere (<c>dotnet.exe</c> in Program Files), and skipping it would hide a file that isn't cardsift's.
+    /// </summary>
+    internal static string? OwnProgramFile(string? processPath, string appFolder) =>
+        processPath is not null &&
+        string.Equals(Path.GetDirectoryName(PathRules.Normalize(processPath)), PathRules.Normalize(appFolder), StringComparison.OrdinalIgnoreCase)
+            ? PathRules.Normalize(processPath)
+            : null;
+
     /// <summary>Overrides the detected run mode (tests only).</summary>
     internal RunMode? RunModeOverride { get; init; }
 
