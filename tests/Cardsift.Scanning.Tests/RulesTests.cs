@@ -49,6 +49,18 @@ public class RulesTests
         Assert.True(PathRules.IsExcluded(@"C:\x\y", [@"C:\"]));
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\pat\Downloads\cardsift.exe", @"C:\Users\pat\Downloads\", @"C:\Users\pat\Downloads\cardsift.exe")]
+    [InlineData(@"C:\Users\pat\Downloads\cardsift (1).exe", @"c:\users\PAT\downloads", @"C:\Users\pat\Downloads\cardsift (1).exe")]
+    [InlineData(@"C:\cardsift.exe", @"C:\", @"C:\cardsift.exe")]
+    [InlineData(@"C:\Program Files\dotnet\dotnet.exe", @"C:\src\cardsift\bin\Debug\", null)]
+    [InlineData(@"C:\Users\pat\Downloads\sub\cardsift.exe", @"C:\Users\pat\Downloads\", null)]
+    [InlineData(null, @"C:\Users\pat\Downloads\", null)]
+    public void Own_program_file_is_the_process_only_when_it_is_in_the_app_folder(string? processPath, string appFolder, string? expected)
+    {
+        Assert.Equal(expected, ScanOptions.OwnProgramFile(processPath, appFolder));
+    }
+
     [Fact]
     public void Normalize_removes_trailing_separator()
     {

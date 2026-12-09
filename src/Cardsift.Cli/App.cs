@@ -49,6 +49,7 @@ internal static class App
             BackgroundMode = !cli.Fast,
             ScanThreads = cli.Threads,
             OutputRoot = outputRoot ?? ScanOptions.DefaultOutputRoot,
+            ProgramFile = ScanOptions.RunningProgram,
             RunModeOverride = runMode,
         };
 
