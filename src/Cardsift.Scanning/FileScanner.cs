@@ -57,8 +57,13 @@ internal sealed class FileScanner : IDisposable
     /// <summary>Exposed for tests that check the buffer is cleared after each file.</summary>
     internal ReadOnlySpan<byte> Buffer => _buffer;
 
-    /// <summary>Scans <paramref name="path"/> and passes each finding to <paramref name="onFinding"/>.</summary>
-    public FileScanResult Scan(string path, Action<Finding> onFinding, CancellationToken cancellation, ScanPause? pause = null)
+    /// <summary>
+    /// Scans <paramref name="path"/> and passes each finding to <paramref name="onFinding"/>. When
+    /// <paramref name="finalPath"/> is given, the file is read only if the opened file's real path is that one
+    /// (see <see cref="PathCheck"/>); otherwise it isn't read, with reason <c>redirected</c>.
+    /// </summary>
+    public FileScanResult Scan(string path, Action<Finding> onFinding, CancellationToken cancellation, ScanPause? pause = null,
+        string? finalPath = null)
     {
         Stream stream;
         try
@@ -72,6 +77,12 @@ internal sealed class FileScanner : IDisposable
 
         using (stream)
         {
+            // Checked on the handle that is read, so nothing can change between the check and the read.
+            if (finalPath is not null && stream is FileStream file && !PathCheck.Matches(PathCheck.FinalPath(file.SafeFileHandle), finalPath))
+            {
+                return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Redirected);
+            }
+
             return Read(stream, onFinding, pause, cancellation);
         }
     }

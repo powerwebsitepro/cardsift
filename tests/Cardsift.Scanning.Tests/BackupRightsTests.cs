@@ -4,6 +4,7 @@ using System.Text.Json;
 
 namespace Cardsift.Scanning.Tests;
 
+[Collection(BackupRightsTestGroup.Name)] // turns on backup rights for the process
 public class BackupRightsTests
 {
     [Theory]

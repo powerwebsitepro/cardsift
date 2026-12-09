@@ -122,7 +122,7 @@ public static class Scanner
                     default:
                         ScanProgress state = progress is null ? default
                             : new ScanProgress(bytesDone, estimate?.Total, clock.Elapsed - (pause?.PausedTime ?? TimeSpan.Zero));
-                        ScanFile(item.Path, fileScanner, details, report, log, result, runMode, progress, state, pause, cancellation);
+                        ScanFile(item.Path, item.FinalPath, fileScanner, details, report, log, result, runMode, progress, state, pause, cancellation);
                         bytesDone += item.Length;
                         break;
                 }
@@ -161,7 +161,7 @@ public static class Scanner
         return result;
     }
 
-    private static void ScanFile(string path, FileScanner scanner, FileDetailsReader detailsReader, ReportWriter report,
+    private static void ScanFile(string path, string? finalPath, FileScanner scanner, FileDetailsReader detailsReader, ReportWriter report,
         ScanLog log, ScanResult result, RunMode runMode, IScanProgress? progress, ScanProgress state, ScanPause? pause,
         CancellationToken cancellation)
     {
@@ -192,7 +192,7 @@ public static class Scanner
             {
                 first = f; // the first finding at the best level seen so far
             }
-        }, cancellation, pause);
+        }, cancellation, pause, finalPath);
 
         if (outcome.IsImage)
         {

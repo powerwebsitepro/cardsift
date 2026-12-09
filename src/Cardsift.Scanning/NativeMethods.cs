@@ -49,6 +49,12 @@ internal static partial class NativeMethods
     private const uint FileFlagBackupSemantics = 0x02000000;
     private const uint FileFlagSequentialScan = 0x08000000;
 
+    /// <summary>
+    /// <c>SECURITY_SQOS_PRESENT</c> with <c>SECURITY_ANONYMOUS</c> (0): if a path leads to a named pipe, the program
+    /// serving it can't act as cardsift. .NET's own file opens add the same flag.
+    /// </summary>
+    internal const uint SecurityAnonymous = 0x00100000;
+
     [StructLayout(LayoutKind.Sequential)]
     internal struct TokenPrivileges
     {
@@ -169,7 +175,7 @@ internal static partial class NativeMethods
             (uint)(FileShare.ReadWrite | FileShare.Delete),
             IntPtr.Zero,
             3, // OPEN_EXISTING
-            FileFlagOpenReparsePoint | FileFlagBackupSemantics,
+            FileFlagOpenReparsePoint | FileFlagBackupSemantics | SecurityAnonymous,
             IntPtr.Zero);
         if (!handle.IsInvalid
             && GetFileInformationByHandleEx(handle, FileAttributeTagInfoClass, out FileAttributeTagInfo info, (uint)Marshal.SizeOf<FileAttributeTagInfo>()))
@@ -219,6 +225,25 @@ internal static partial class NativeMethods
             (uint)(FileShare.ReadWrite | FileShare.Delete),
             IntPtr.Zero,
             3, // OPEN_EXISTING
-            FileFlagBackupSemantics | FileFlagSequentialScan,
+            FileFlagBackupSemantics | FileFlagSequentialScan | SecurityAnonymous,
             IntPtr.Zero);
+
+    /// <summary>
+    /// Opens a file or folder to read its attributes only, following links, with backup semantics (needed for
+    /// folders); check <c>IsInvalid</c>.
+    /// </summary>
+    public static Microsoft.Win32.SafeHandles.SafeFileHandle OpenToCheck(string path) =>
+        CreateFile(
+            BackupRights.ToExtendedPath(path),
+            FileReadAttributes,
+            (uint)(FileShare.ReadWrite | FileShare.Delete),
+            IntPtr.Zero,
+            3, // OPEN_EXISTING
+            FileFlagBackupSemantics | SecurityAnonymous,
+            IntPtr.Zero);
+
+    /// <summary><paramref name="path"/> receives UTF-16 characters; <paramref name="length"/> counts characters, not bytes.</summary>
+    [LibraryImport("kernel32.dll", EntryPoint = "GetFinalPathNameByHandleW", SetLastError = true)]
+    internal static partial uint GetFinalPathNameByHandle(
+        Microsoft.Win32.SafeHandles.SafeFileHandle file, ref byte path, uint length, uint flags);
 }

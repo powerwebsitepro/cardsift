@@ -8,6 +8,7 @@ using Cardsift.Detection;
 namespace Cardsift.Scanning.Tests;
 
 /// <summary>Checks the exact report fields, log lines and per-file results that the console and auditors rely on.</summary>
+[Collection(BackupRightsTestGroup.Name)] // turns on backup rights for the process
 public class ReportAndLogTests
 {
     private static ScanResult Run(TempFolder t, IReadOnlyList<string>? exclusions = null, IScanProgress? progress = null,
