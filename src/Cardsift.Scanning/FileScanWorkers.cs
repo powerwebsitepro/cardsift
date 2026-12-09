@@ -121,25 +121,19 @@ internal sealed class FileScanWorkers : IDisposable
             foreach (Job job in _queue.GetConsumingEnumerable(stop))
             {
                 ChannelWriter<Finding> findings = job.Findings.Writer;
-                try
+
+                // Read on this thread. The task records how the read ended, including anything thrown that isn't about
+                // the file (cancellation, running out of memory), and the scan's thread rethrows it from Collect.
+                var read = new Task<FileScanResult>(() => scanner.Scan(job.Path, f =>
                 {
-                    FileScanResult result = scanner.Scan(job.Path, f =>
+                    while (!findings.TryWrite(f))
                     {
-                        while (!findings.TryWrite(f))
-                        {
-                            _ = findings.WaitToWriteAsync(stop).AsTask().GetAwaiter().GetResult();
-                        }
-                    }, stop, _pause, job.FinalPath);
-                    findings.Complete();
-                    job.Done.SetResult(result);
-                }
-#pragma warning disable CA1031 // passed on to the scan's thread, which handles it as if it had read the file itself
-                catch (Exception ex)
-#pragma warning restore CA1031
-                {
-                    findings.TryComplete();
-                    job.Done.SetException(ex);
-                }
+                        _ = findings.WaitToWriteAsync(stop).AsTask().GetAwaiter().GetResult();
+                    }
+                }, stop, _pause, job.FinalPath));
+                read.RunSynchronously();
+                findings.TryComplete();
+                job.Done.SetFromTask(read);
             }
         }
         catch (OperationCanceledException)
