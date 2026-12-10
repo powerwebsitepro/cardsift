@@ -61,4 +61,4 @@ Two numbers rated high in a beta tester's Edge cache (`Cache_Data\f_000001`) wer
 
 ## Ideas for that phase
 
-- The rows still rated **high** (14-digit CNPJ and GTIN-14, random 16-digit IDs, bank account numbers) have no pattern that separates them from real cards. Options are context words near the number (`CNPJ`, `GTIN`, `account`), which design.md lists under "Levels, evidence, false-positive rules: After beta".
+- The rows still rated **high** (14-digit CNPJ and GTIN-14, random 16-digit IDs, bank account numbers) have no pattern that separates them from real cards. Options are context words near the number (`CNPJ`, `GTIN`, `account`), which design.md lists under "More false-positive rules: After beta".

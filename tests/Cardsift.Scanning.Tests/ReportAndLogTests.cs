@@ -119,6 +119,9 @@ public class ReportAndLogTests
         List<JsonElement> records = Records(r);
         Assert.Equal(["test", "test", "low", "test", "high"],
             records.Where(e => e.GetProperty("type").GetString() == "finding").Select(e => e.GetProperty("level").GetString()));
+        Assert.Equal(["test_number", "test_number", "binary", "test_number", ""],
+            records.Where(e => e.GetProperty("type").GetString() == "finding")
+                .Select(e => string.Join(',', e.GetProperty("evidence").EnumerateArray().Select(v => v.GetString()))));
         JsonElement levels = records[^1].GetProperty("findings_by_level");
         Assert.Equal(1, levels.GetProperty("high").GetInt64());
         Assert.Equal(1, levels.GetProperty("low").GetInt64());

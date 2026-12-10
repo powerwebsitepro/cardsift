@@ -210,19 +210,28 @@ internal sealed class Lane : IDisposable
             line = _newlines + 1;
         }
 
+        Evidence evidence = Explain(match, line is not null);
         return new Finding(match.Kind, match.Brand, match.MaskedPan, Encoding, offset, line)
         {
-            Confidence = Rate(match, line is not null),
+            Confidence = Rate(evidence),
+            Evidence = evidence,
         };
     }
 
-    // Test numbers first, then anything outside text, joined to a word by a hyphen, part of a list of digit groups,
-    // after ::: or a random seed call, or with a length real cards rarely have.
-    // The masked number has one character per digit, so its length is the number of digits.
-    internal static Confidence Rate(SymbolMatch match, bool inText) =>
-        match.IsTestNumber ? Confidence.Test
-        : !inText || match.AfterHyphenatedWord || match.InNumberList || match.AfterIdPrefix
-            || match.MaskedPan.Length is 12 or 13 or >= 17 ? Confidence.Low
+    // Every rule that applies to a match. The masked number has one character per digit, so its length is the
+    // number of digits.
+    internal static Evidence Explain(SymbolMatch match, bool inText) =>
+        (match.IsTestNumber ? Evidence.TestNumber : Evidence.None)
+        | (inText ? Evidence.None : Evidence.Binary)
+        | (match.MaskedPan.Length is 12 or 13 or >= 17 ? Evidence.UnusualLength : Evidence.None)
+        | (match.AfterHyphenatedWord ? Evidence.HyphenatedWord : Evidence.None)
+        | (match.InNumberList ? Evidence.NumberList : Evidence.None)
+        | (match.AfterIdPrefix ? Evidence.IdPrefix : Evidence.None);
+
+    // A test number is "test" whatever else applies; any other rule makes it "low".
+    internal static Confidence Rate(Evidence evidence) =>
+        (evidence & Evidence.TestNumber) != 0 ? Confidence.Test
+        : evidence != Evidence.None ? Confidence.Low
         : Confidence.High;
 
     private void CountNewlinesTo(long absolute)

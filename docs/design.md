@@ -124,12 +124,14 @@ Record types:
 | `type` | When | Main fields |
 |---|---|---|
 | `scan` | First line | tool version, start time, run mode (`standard_user` / `administrator`), targets, exclusions, background mode, `backup_rights`, `last_access_updates` (`enabled` / `disabled` / `unknown`) |
-| `finding` | Each match | `level` (`high` / `low` / `test`, see Confidence levels in 2.1), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
+| `finding` | Each match | `level` (`high` / `low` / `test`, see Confidence levels in 2.1), `evidence` (every rule that applied, see below), `kind` (`pan` / `track1` / `track2`), `masked`, `brand`, `path`, `line` **or** `offset`, `encoding`, and details of the file: `modified` (last-modified time), `size` (bytes), `owner` (account such as `CONTOSO\pat`, or its SID when the name can't be found); each is `null` when it can't be read |
 | `not_scanned` | A file that could not be read or was skipped | `path`, `reason` (`locked`, `access_denied`, `container`, `cloud_only`, `disappeared`, `path_error`, `read_error`, `socket`, `redirected`) |
 | `scan_error` | An unexpected error (usually a cardsift bug) | `path`, `error` (exception type only), `log` reference |
 | `summary` | Last line | end time, status (`complete` / `incomplete` / `interrupted` / `failed`), counts (files and bytes scanned, findings and `findings_by_level` (`high`, `low`, `test`), not scanned, containers, scan errors, links skipped, images, videos, audio and fonts skipped), seconds paused, `active_seconds` (start to finish less time paused; bytes scanned ÷ active seconds is the speed), whether the scan was limited |
 
 A missing `summary` line means the scan was interrupted or crashed.
+
+**Evidence:** each finding lists every confidence rule that applied, in this order: `test_number`, `binary`, `unusual_length` (12, 13 or 17–19 digits), `hyphenated_word`, `number_list`, `id_prefix` (after `:::` or a random seed call). The level follows from the list: `test` when it has `test_number`, `low` when it has anything else, `high` when it's empty. All rules are listed, not only the one that decided the level, so a test number found in binary data shows `["test_number", "binary"]` and a reviewer can filter on any rule. Considered: a single reason per finding — rejected because a low finding often has two (a 19-digit number after a hyphen) and a later rule change could then hide the other; free-text explanations — rejected because fixed names are easier to filter and count.
 
 **Times** in the report are local time with the UTC offset, for example `2026-12-06T21:40:12-05:00` (owner decision): readers see their own clock time, and the offset keeps times from different PCs and daylight-saving changes unambiguous. The console shows local time without the offset.
 
@@ -148,7 +150,7 @@ Track data findings show only the masked PAN, never the name, expiry, service co
 
 ### 3.3 Deferred output features
 
-Confidence levels came early (see 2.1): the first full scan showed findings were unusable without them. Still deferred: an `evidence` field (why a finding got its level) and more false-positive rules, designed with what beta scans show. Also deferred: unique-card counts (HMAC-SHA256 with a per-scan random key, because a plain hash of a PAN can be reversed by brute force), a detailed console view, CSV and HTML reports.
+Confidence levels came early (see 2.1): the first full scan showed findings were unusable without them. The `evidence` field (why a finding got its level) came after beta (see 3.1). Still deferred: more false-positive rules, designed with what beta scans show. Also deferred: unique-card counts (HMAC-SHA256 with a per-scan random key, because a plain hash of a PAN can be reversed by brute force), a detailed console view, CSV and HTML reports.
 
 ### 3.4 Exit codes
 
@@ -294,7 +296,7 @@ Met on 2026-12-09 with `0.1.0-beta.3`. For criterion 3: full scans as administra
 | Separate AI review of pull requests | Not planned for now |
 | Signed commits required on `main` | Once the AI's commits are signed |
 | Test data details | After code exists |
-| Levels, evidence, false-positive rules | After beta |
+| More false-positive rules (levels and evidence are done) | After beta |
 | Numbers that look like card numbers (IDs, barcodes, phone numbers, IBANs…): tests and context rules; see [look-alikes.md](look-alikes.md) | After beta |
 | ZIP, DOCX, XLSX | After MVP |
 | EMV track 2 equivalent | v2 |

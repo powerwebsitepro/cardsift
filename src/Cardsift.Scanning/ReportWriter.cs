@@ -42,6 +42,13 @@ internal sealed class ReportWriter : IDisposable
     public void WriteFinding(string path, Finding finding, FileDetails details) => Record("finding", j =>
     {
         j.WriteString("level", finding.Confidence.ToReportName());
+        j.WriteStartArray("evidence"); // fixed names, nothing to redact
+        foreach (string rule in finding.Evidence.ToReportNames())
+        {
+            j.WriteStringValue(rule);
+        }
+
+        j.WriteEndArray();
         j.WriteString("kind", finding.Kind.ToReportName());
         j.WriteString("masked", finding.MaskedPan);
         j.WriteString("brand", finding.Brand.ToReportName());
