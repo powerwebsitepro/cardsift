@@ -342,7 +342,7 @@ public class ScannerTests
     public void Containers_are_counted_separately_and_dont_make_the_scan_incomplete()
     {
         using var t = new TempFolder();
-        t.WriteBytes("a.zip", [0x50, 0x4B, 0x03, 0x04, 1, 2, 3]);
+        t.WriteBytes("a.7z", [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 1, 2, 3]);
         t.WriteBytes("b.pdf", [.. "%PDF-1.7"u8]);
         ScanResult r = Run(t);
         Assert.Equal(ScanStatus.Complete, r.Status);

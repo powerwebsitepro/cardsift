@@ -110,7 +110,8 @@ public class ArchiveFormatsTests
     public void Archive_bytes_are_never_fed_and_the_buffer_is_cleared()
     {
         using var t = new TempFolder();
-        string path = t.WriteBytes("a.zip", [.. "PK\u0003\u0004"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]);
+        // A spanned ZIP is one part of a set: it can't be opened alone, so it's skipped like other archives.
+        string path = t.WriteBytes("a.zip", [.. "PK\u0007\u0008"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]);
         using var scanner = new FileScanner();
         int findings = 0;
         FileScanResult result = scanner.Scan(path, _ => findings++, CancellationToken.None);
@@ -124,7 +125,7 @@ public class ArchiveFormatsTests
     public void Archives_are_skipped_listed_and_not_counted_as_scanned()
     {
         using var t = new TempFolder();
-        string zip = t.WriteBytes("a.zip", [.. "PK\u0003\u0004"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]);
+        string zip = t.WriteBytes("a.zip", [.. "PK\u0007\u0008"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]); // spanned
         string tgz = t.WriteBytes("b.tgz", [0x1F, 0x8B, 0x08, 0, .. Encoding.ASCII.GetBytes($" {TestCards.Amex} ")]);
         string text = t.Write("c.txt", $"plain {TestCards.Mastercard}");
         ScanResult r = Run(t);

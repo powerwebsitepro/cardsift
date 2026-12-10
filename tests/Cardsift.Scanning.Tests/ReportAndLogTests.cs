@@ -205,7 +205,7 @@ public class ReportAndLogTests
         Assert.Contains("Idle sleep held off True", log, StringComparison.Ordinal);
         Assert.Contains($"cardsift {Scanner.Version} started; run mode StandardUser; background mode False; backup rights False",
             log, StringComparison.Ordinal);
-        Assert.Contains("Finished: Complete; files 1; findings 0", log, StringComparison.Ordinal);
+        Assert.Contains("Finished: Complete; files 1; ZIP files opened 0, entries scanned 0; findings 0", log, StringComparison.Ordinal);
         Assert.Matches(@"images skipped 0; videos skipped 0; audio skipped 0; fonts skipped 0; paused 0 s; active \d+ s; \d+\.\d MB/s", log);
     }
 
@@ -294,7 +294,7 @@ public class ReportAndLogTests
 
         using var memory = new MemoryStream();
         using var writer = new ReportWriter(new BufferedStream(memory, 4096));
-        writer.WriteFinding(file, Assert.Single(findings), new FileDetails(null, null, null));
+        writer.WriteFinding(file, null, Assert.Single(findings), new FileDetails(null, null, null));
         Assert.True(memory.Length > 0, "each record must reach the file at once, so a crash keeps what was found");
 
         JsonElement record = JsonElement.Parse(Encoding.UTF8.GetString(memory.ToArray()));

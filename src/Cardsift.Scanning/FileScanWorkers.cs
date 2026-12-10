@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
-using Cardsift.Detection;
 
 namespace Cardsift.Scanning;
 
@@ -37,7 +36,7 @@ internal sealed class FileScanWorkers : IDisposable
 
         public string? FinalPath { get; } = finalPath;
 
-        public Channel<Finding> Findings { get; } = Channel.CreateBounded<Finding>(
+        public Channel<FileEvent> Findings { get; } = Channel.CreateBounded<FileEvent>(
             new BoundedChannelOptions(FindingsHeld) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
 
         public TaskCompletionSource<FileScanResult> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -94,18 +93,19 @@ internal sealed class FileScanWorkers : IDisposable
     }
 
     /// <summary>
-    /// Passes <paramref name="job"/>'s findings to <paramref name="onFinding"/> as they come, then returns its result.
+    /// Passes <paramref name="job"/>'s findings (and ZIP entries not scanned) to <paramref name="onEvent"/> as they come,
+    /// then returns its result.
     /// Rethrows cancellation and anything that isn't about the file (such as running out of memory), as reading the
     /// file on this thread would.
     /// </summary>
-    public static FileScanResult Collect(Job job, Action<Finding> onFinding, CancellationToken cancellation)
+    public static FileScanResult Collect(Job job, Action<FileEvent> onEvent, CancellationToken cancellation)
     {
-        ChannelReader<Finding> findings = job.Findings.Reader;
+        ChannelReader<FileEvent> findings = job.Findings.Reader;
         do
         {
-            while (findings.TryRead(out Finding? f))
+            while (findings.TryRead(out FileEvent e))
             {
-                onFinding(f);
+                onEvent(e);
             }
         }
         while (findings.WaitToReadAsync(cancellation).AsTask().GetAwaiter().GetResult());
@@ -120,11 +120,11 @@ internal sealed class FileScanWorkers : IDisposable
         {
             foreach (Job job in _queue.GetConsumingEnumerable(stop))
             {
-                ChannelWriter<Finding> findings = job.Findings.Writer;
+                ChannelWriter<FileEvent> findings = job.Findings.Writer;
 
                 // Read on this thread. The task records how the read ended, including anything thrown that isn't about
                 // the file (cancellation, running out of memory), and the scan's thread rethrows it from Collect.
-                using var read = new Task<FileScanResult>(() => scanner.Scan(job.Path, f =>
+                using var read = new Task<FileScanResult>(() => scanner.ScanEvents(job.Path, f =>
                 {
                     while (!findings.TryWrite(f))
                     {
