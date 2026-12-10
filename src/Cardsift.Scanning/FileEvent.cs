@@ -1,0 +1,18 @@
+using Cardsift.Detection;
+
+namespace Cardsift.Scanning;
+
+/// <summary>
+/// Something found while reading one file, passed on in the order found: a finding, or a ZIP entry (or the whole
+/// ZIP) that wasn't scanned.
+/// </summary>
+/// <param name="Finding">The finding; <see langword="null"/> for a part that wasn't scanned.</param>
+/// <param name="Entry">
+/// The path inside a ZIP file, as the ZIP stores it (<c>docs/orders.csv</c>); <see langword="null"/> for the file
+/// itself. Not redacted yet.
+/// </param>
+/// <param name="Reason">Why the entry (or, with no entry, the ZIP) wasn't scanned, when <paramref name="Finding"/> is null.</param>
+internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default)
+{
+    public static FileEvent NotScanned(string? entry, NotScannedReason reason) => new(null, entry, reason);
+}

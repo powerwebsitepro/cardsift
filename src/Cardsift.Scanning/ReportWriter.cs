@@ -39,7 +39,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("last_access_updates", lastAccessUpdates);
     });
 
-    public void WriteFinding(string path, Finding finding, FileDetails details) => Record("finding", j =>
+    public void WriteFinding(string path, string? entry, Finding finding, FileDetails details) => Record("finding", j =>
     {
         j.WriteString("level", finding.Confidence.ToReportName());
         j.WriteStartArray("evidence"); // fixed names, nothing to redact
@@ -53,6 +53,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("masked", finding.MaskedPan);
         j.WriteString("brand", finding.Brand.ToReportName());
         j.WriteString("path", Redactor.Redact(path));
+        WriteEntry(j, entry);
         if (finding.Line is long line)
         {
             j.WriteNumber("line", line);
@@ -84,11 +85,22 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("owner", details.Owner); // null when it can't be read
     });
 
-    public void WriteNotScanned(string path, NotScannedReason reason) => Record("not_scanned", j =>
+    public void WriteNotScanned(string path, NotScannedReason reason, string? entry = null) => Record("not_scanned", j =>
     {
         j.WriteString("path", Redactor.Redact(path));
+        WriteEntry(j, entry);
         j.WriteString("reason", reason.ToReportName());
     });
+
+    // The path inside a ZIP file, only for findings and entries inside one. Line and offset then count from the
+    // start of the entry.
+    private static void WriteEntry(Utf8JsonWriter j, string? entry)
+    {
+        if (entry is not null)
+        {
+            j.WriteString("entry", Redactor.Redact(entry));
+        }
+    }
 
     public void WriteScanError(string path, Exception exception, string logFileName) => Record("scan_error", j =>
     {
@@ -102,6 +114,8 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("ended", ended.ToLocalTime());
         j.WriteString("status", result.Status.ToString().ToLowerInvariant());
         j.WriteNumber("files_scanned", result.FilesScanned);
+        j.WriteNumber("archives_opened", result.ArchivesOpened);
+        j.WriteNumber("archive_entries_scanned", result.ArchiveEntriesScanned);
         j.WriteNumber("bytes_scanned", result.BytesScanned);
         j.WriteNumber("findings", result.Findings);
         j.WriteStartObject("findings_by_level");

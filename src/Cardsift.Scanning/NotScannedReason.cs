@@ -13,6 +13,14 @@ internal enum NotScannedReason
     Socket,
     /// <summary>The path led somewhere else when opened: a folder on it was replaced with a link during the scan.</summary>
     Redirected,
+    /// <summary>A ZIP entry protected by a password.</summary>
+    Encrypted,
+    /// <summary>A ZIP file or entry that can't be read as ZIP: cut short, corrupted or not really a ZIP.</summary>
+    Damaged,
+    /// <summary>A ZIP entry compressed with a method .NET can't decompress (LZMA, bzip2, zstd, PPMd, ...).</summary>
+    UnsupportedCompression,
+    /// <summary>A ZIP that expands far more than any real archive can (a ZIP bomb); reading stopped there.</summary>
+    ArchiveTooLarge,
 }
 
 internal static class NotScannedReasonNames
@@ -27,6 +35,10 @@ internal static class NotScannedReasonNames
         NotScannedReason.PathError => "path_error",
         NotScannedReason.Socket => "socket",
         NotScannedReason.Redirected => "redirected",
+        NotScannedReason.Encrypted => "encrypted",
+        NotScannedReason.Damaged => "damaged",
+        NotScannedReason.UnsupportedCompression => "unsupported_compression",
+        NotScannedReason.ArchiveTooLarge => "archive_too_large",
         _ => "read_error",
     };
 

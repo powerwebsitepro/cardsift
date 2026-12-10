@@ -155,6 +155,13 @@ public class CliTests
     }
 
     [Fact]
+    public void Finding_line_names_the_zip_entry()
+    {
+        Assert.Equal(@"C:\backup.zip > docs/orders.csv: 2 (first: 411111******1111, line 14)",
+            App.FindingLine(new FileWithFindings(@"C:\backup.zip", 2, "411111******1111", 14, 300) { FirstEntry = "docs/orders.csv" }));
+    }
+
+    [Fact]
     public void Finding_line_names_low_confidence_and_test_numbers()
     {
         Assert.Equal(@"C:\x.iso: 172 (low confidence, first: 649779********8943, offset 5,120)",

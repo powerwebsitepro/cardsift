@@ -1,12 +1,13 @@
 namespace Cardsift.Scanning;
 
 /// <summary>
-/// Recognizes compressed archives and other containers by their first bytes. Files inside them are not opened
-/// in phase 1, so they are listed in the report as not scanned (<c>container</c>).
+/// Recognizes compressed archives and other containers by their first bytes. ZIP files (and the formats built on
+/// it: DOCX, XLSX, JAR, ...) are opened and their entries scanned (see <see cref="FileScanner"/>). Files inside
+/// other archives are not opened, so those are listed in the report as not scanned (<c>container</c>).
 /// </summary>
 /// <remarks>
-/// Archives (ZIP and the formats built on it, gzip, 7z, RAR, bzip2, xz, zstd, CAB) are skipped after the first
-/// read: their compressed bytes hold no readable card numbers, only false positives. PDF is still scanned raw,
+/// Other archives (gzip, 7z, RAR, bzip2, xz, zstd, CAB, spanned ZIP) are skipped after the first read: their
+/// compressed bytes hold no readable card numbers, only false positives. PDF is still scanned raw,
 /// because some PDFs store their text uncompressed. tar is not an archive here: it stores files byte for byte,
 /// so scanning it raw finds card numbers in the files inside.
 /// </remarks>
@@ -42,6 +43,12 @@ internal static class ContainerFormats
 
         return IsBzip2(start);
     }
+
+    /// <summary>
+    /// True for a ZIP file whose entries cardsift reads: one starting with a local file header, or an empty ZIP.
+    /// A spanned ZIP (<c>PK 07 08</c>) is one part of a set and can't be read on its own.
+    /// </summary>
+    public static bool IsZip(ReadOnlySpan<byte> start) => start.StartsWith("PK\u0003\u0004"u8) || start.StartsWith("PK\u0005\u0006"u8);
 
     /// <summary>True for PDF, which is scanned raw but listed as a container (its streams are usually compressed).</summary>
     public static bool IsPdf(ReadOnlySpan<byte> start) => start.StartsWith("%PDF-"u8);

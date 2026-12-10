@@ -11,13 +11,13 @@ internal enum FileOutcome
     Error,
 }
 
-internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false);
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsZip = false, long ZipEntries = 0);
 
 /// <summary>
 /// Scans one file at a time with one reusable, pinned read buffer and one detection session.
 /// One instance per scanning thread.
 /// </summary>
-internal sealed class FileScanner : IDisposable
+internal sealed partial class FileScanner : IDisposable
 {
     public const int BufferSize = 1 << 20;
 
@@ -71,6 +71,19 @@ internal sealed class FileScanner : IDisposable
     /// (see <see cref="PathCheck"/>); otherwise it isn't read, with reason <c>redirected</c>.
     /// </summary>
     public FileScanResult Scan(string path, Action<Finding> onFinding, CancellationToken cancellation, ScanPause? pause = null,
+        string? finalPath = null) =>
+        ScanEvents(path, e =>
+        {
+            if (e.Finding is { } f)
+            {
+                onFinding(f);
+            }
+        }, cancellation, pause, finalPath);
+
+    /// <summary>
+    /// Like <see cref="Scan"/>, but also passes on where in a ZIP each finding is, and ZIP entries that weren't scanned.
+    /// </summary>
+    public FileScanResult ScanEvents(string path, Action<FileEvent> onEvent, CancellationToken cancellation, ScanPause? pause = null,
         string? finalPath = null)
     {
         Stream stream;
@@ -91,12 +104,12 @@ internal sealed class FileScanner : IDisposable
                 return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Redirected);
             }
 
-            return Read(stream, onFinding, pause, cancellation);
+            return Read(stream, onEvent, pause, cancellation);
         }
     }
 
     // Any failure except cancellation is recorded for this file, and the scan goes on with the next one.
-    private FileScanResult Read(Stream stream, Action<Finding> onFinding, ScanPause? pause, CancellationToken cancellation)
+    private FileScanResult Read(Stream stream, Action<FileEvent> onEvent, ScanPause? pause, CancellationToken cancellation)
     {
         int used = 0;
         long total = 0;
@@ -130,6 +143,13 @@ internal sealed class FileScanner : IDisposable
                         return new FileScanResult(FileOutcome.Scanned, n, IsFont: true); // skipped: see FontFormats
                     }
 
+                    // Opened and its entries scanned. Reading a ZIP means jumping to its directory at the end, so
+                    // only a stream that can seek; test streams that can't are skipped like other archives.
+                    if (stream.CanSeek && ContainerFormats.IsZip(_buffer.AsSpan(0, n)))
+                    {
+                        return ReadZip(stream, onEvent, pause, cancellation, ref used);
+                    }
+
                     if (ContainerFormats.IsArchive(_buffer.AsSpan(0, n)))
                     {
                         return new FileScanResult(FileOutcome.Scanned, n, IsContainer: true, IsArchive: true); // skipped: see ContainerFormats
@@ -140,17 +160,18 @@ internal sealed class FileScanner : IDisposable
 
                 total += n;
                 _session.Feed(_buffer.AsSpan(0, n), _findings);
-                Emit(onFinding);
+                Emit(onEvent, null);
                 cancellation.ThrowIfCancellationRequested();
                 pause?.WaitWhilePaused(cancellation); // large files can take minutes, so pause between reads
             }
 
             _session.Complete(_findings);
-            Emit(onFinding);
+            Emit(onEvent, null);
             return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container);
         }
         catch (Exception ex) when (BelongsToFile(ex))
         {
+            used = _buffer.Count; // a failed read may have written part of the buffer without saying how much
             return Failed(ex) with { Bytes = total };
         }
         finally
@@ -161,11 +182,11 @@ internal sealed class FileScanner : IDisposable
         }
     }
 
-    private void Emit(Action<Finding> onFinding)
+    private void Emit(Action<FileEvent> onEvent, string? entry)
     {
         foreach (Finding f in _findings)
         {
-            onFinding(f);
+            onEvent(new FileEvent(f, entry));
         }
 
         _findings.Clear();

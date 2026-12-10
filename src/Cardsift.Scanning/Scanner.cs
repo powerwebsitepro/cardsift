@@ -160,7 +160,7 @@ public static class Scanner
             result.Finished = DateTimeOffset.Now;
             result.PausedTime = pause?.PausedTime ?? TimeSpan.Zero;
             report.WriteSummary(result.Finished, result);
-            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
+            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; ZIP files opened {result.ArchivesOpened}, entries scanned {result.ArchiveEntriesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
         }
         catch (IOException ex)
         {
@@ -205,7 +205,9 @@ public static class Scanner
         }
     }
 
-    /// <summary>Writes a file's findings to the report as they come and counts them.</summary>
+    /// <summary>
+    /// Writes a file's findings, and ZIP entries that weren't scanned, to the report as they come and counts them.
+    /// </summary>
     private sealed class FileFindings(string path, FileDetailsReader detailsReader, ReportWriter report, ScanResult result)
     {
         private FileDetails? _details; // read once, only for files with findings
@@ -214,10 +216,30 @@ public static class Scanner
 
         public Finding? First { get; private set; }
 
-        public void Add(Finding f)
+        /// <summary>The ZIP entry of <see cref="First"/>, if it's in one.</summary>
+        public string? FirstEntry { get; private set; }
+
+        public void Add(FileEvent e)
         {
+            if (e.Finding is not { } f)
+            {
+                // A ZIP entry (or, with no entry, the rest of a ZIP) that wasn't scanned. Like containers on disk,
+                // archives inside a ZIP are a known gap, counted separately.
+                report.WriteNotScanned(path, e.Reason, e.Entry);
+                if (e.Reason == NotScannedReason.Container)
+                {
+                    result.Containers++;
+                }
+                else
+                {
+                    result.NotScanned++;
+                }
+
+                return;
+            }
+
             _details ??= detailsReader.Read(path);
-            report.WriteFinding(path, f, _details.Value);
+            report.WriteFinding(path, e.Entry, f, _details.Value);
             result.Findings++;
             switch (f.Confidence)
             {
@@ -236,6 +258,7 @@ public static class Scanner
             if (First is null || f.Confidence < First.Confidence)
             {
                 First = f; // the first finding at the best level seen so far
+                FirstEntry = e.Entry;
             }
         }
     }
@@ -279,7 +302,16 @@ public static class Scanner
         {
             result.FilesWithFindings++;
             result.AddFindingFile(new FileWithFindings(
-                Redactor.Redact(path), findings.Count, first.MaskedPan, first.Line, first.ByteOffset, first.Confidence));
+                Redactor.Redact(path), findings.Count, first.MaskedPan, first.Line, first.ByteOffset, first.Confidence)
+            {
+                FirstEntry = findings.FirstEntry is { } entry ? Redactor.Redact(entry) : null,
+            });
+        }
+
+        if (outcome.IsZip)
+        {
+            result.ArchivesOpened++;
+            result.ArchiveEntriesScanned += outcome.ZipEntries;
         }
 
         result.BytesScanned += outcome.Bytes;

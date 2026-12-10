@@ -118,8 +118,14 @@ public sealed class ScanResult
     /// <summary>Files read to the end.</summary>
     public long FilesScanned { get; set; }
 
-    /// <summary>Bytes read.</summary>
+    /// <summary>Bytes read; for a ZIP file, the bytes its entries expanded to.</summary>
     public long BytesScanned { get; set; }
+
+    /// <summary>ZIP files (and DOCX, XLSX, JAR, ...) whose entries were read. Also counted in <see cref="FilesScanned"/>.</summary>
+    public long ArchivesOpened { get; set; }
+
+    /// <summary>Entries read from ZIP files.</summary>
+    public long ArchiveEntriesScanned { get; set; }
 
     /// <summary>Findings written to the report.</summary>
     public long Findings { get; set; }
@@ -161,13 +167,14 @@ public sealed class ScanResult
 
     /// <summary>
     /// <c>not_scanned</c> records written, other than containers: files and folders skipped because they were
-    /// locked, access denied, gone, cloud-only, or couldn't be read. They don't make the scan incomplete.
+    /// locked, access denied, gone, cloud-only, or couldn't be read, and ZIP entries that were encrypted, damaged or
+    /// compressed in a way .NET can't read. They don't make the scan incomplete.
     /// </summary>
     public long NotScanned { get; set; }
 
     /// <summary>
-    /// Compressed or container files (ZIP, DOCX, PDF, ...). Their raw bytes are scanned but the files inside
-    /// are not opened. A known gap, counted separately.
+    /// Archives whose files inside are not opened (gzip, 7z, RAR, ..., and any archive inside a ZIP) and PDFs, whose
+    /// raw bytes are scanned. A known gap, counted separately. ZIP files on disk are opened, so they aren't counted here.
     /// </summary>
     public long Containers { get; set; }
 
@@ -226,4 +233,11 @@ public static class ExitCodes
 /// <param name="FirstOffset">Byte offset of the first finding.</param>
 /// <param name="Level">The best confidence level among the file's findings; "first" means the first finding at this level.</param>
 public sealed record FileWithFindings(string RedactedPath, long Count, string FirstMasked, long? FirstLine, long FirstOffset,
-    Confidence Level = Confidence.High);
+    Confidence Level = Confidence.High)
+{
+    /// <summary>
+    /// The ZIP entry the first finding is in, redacted; <see langword="null"/> when it isn't in a ZIP. Its line or
+    /// offset counts from the start of the entry.
+    /// </summary>
+    public string? FirstEntry { get; init; }
+}

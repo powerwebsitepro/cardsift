@@ -142,6 +142,11 @@ internal static class App
             ? "  Run as:           administrator"
             : "  Run as:           standard user (limited scan: files you can't read were skipped)");
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1}{2})", r.FilesScanned, FormatBytes(r.BytesScanned), Speed(r)));
+        if (r.ArchivesOpened > 0)
+        {
+            output.WriteLine(string.Format(c, "  ZIP files:        {0:N0} opened ({1:N0} files inside scanned)", r.ArchivesOpened, r.ArchiveEntriesScanned));
+        }
+
         output.WriteLine(r.Findings == 0
             ? "  Card data found:  0"
             : string.Format(c, "  Card data found:  {0:N0} in {1:N0} {2} ({3})", r.Findings, r.FilesWithFindings,
@@ -157,7 +162,7 @@ internal static class App
         }
 
         output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
-        output.WriteLine(string.Format(c, "  Containers:       {0:N0} (ZIP, DOCX, PDF, ...: files inside not opened)", r.Containers));
+        output.WriteLine(string.Format(c, "  Containers:       {0:N0} (7z, RAR, PDF, ZIP inside ZIP, ...: files inside not opened)", r.Containers));
         output.WriteLine(string.Format(c, "  Images:           {0:N0} (JPEG, PNG, ...: not scanned)", r.ImagesSkipped));
         output.WriteLine(string.Format(c, "  Videos:           {0:N0} (MP4, MOV, ...: not scanned)", r.VideosSkipped));
         output.WriteLine(string.Format(c, "  Audio:            {0:N0} (MP3, WAV, ...: not scanned)", r.AudioSkipped));
@@ -170,7 +175,10 @@ internal static class App
         }
     }
 
-    /// <summary>"C:\path\file.csv: 2 (first: 411111******1111, line 14)". Masked numbers only.</summary>
+    /// <summary>
+    /// "C:\path\file.csv: 2 (first: 411111******1111, line 14)", or for a ZIP "C:\backup.zip &gt; docs/orders.csv: ...",
+    /// naming the entry of the first finding. Masked numbers only.
+    /// </summary>
     internal static string FindingLine(FileWithFindings f)
     {
         CultureInfo c = CultureInfo.InvariantCulture;
@@ -183,7 +191,8 @@ internal static class App
             Confidence.Test => "test numbers, ",
             _ => "",
         };
-        return string.Format(c, "{0}: {1:N0} ({2}first: {3}, {4})", f.RedactedPath, f.Count, level, f.FirstMasked, where);
+        string path = f.FirstEntry is { } entry ? $"{f.RedactedPath} > {entry}" : f.RedactedPath;
+        return string.Format(c, "{0}: {1:N0} ({2}first: {3}, {4})", path, f.Count, level, f.FirstMasked, where);
     }
 
     /// <summary>"12 high confidence, 4,100 low, 1,448 test numbers", leaving out levels with none.</summary>
