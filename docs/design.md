@@ -4,7 +4,7 @@ cardsift is a command-line scanner that finds payment card numbers (PANs) and ma
 
 This document records the design decisions for the first phase, why each was made, the options that were considered and what is planned for later.
 
-Status: **Phase 1, in beta.** See [Releases](https://github.com/powerwebsitepro/cardsift/releases) for the latest version.
+Status: **Phase 1 complete**: the MVP is released. See [Releases](https://github.com/powerwebsitepro/cardsift/releases) for the latest version.
 
 ---
 
@@ -271,6 +271,8 @@ Not used yet: signed commits (the AI's commits aren't signed yet) and `CODEOWNER
 4. Speed measured and stated in the README.
 5. README (install, usage, known gaps) and a checksummed or signed release on GitHub.
 6. Real-world scans finish with every `scan_error` fixed or reclassified as expected.
+
+Met on 2026-12-09 with `0.1.0-beta.3`. For criterion 3: full scans as administrator of the owner's PC (`0.1.0-beta.3`) and a beta tester's PC (`0.1.0-beta.2`), both with 0 scan errors; look-alikes rated high are in [look-alikes.md](look-alikes.md). Two high findings in the tester's Edge cache couldn't be checked, because the file exists only on that PC (owner decision: release without them).
 
 ---
 

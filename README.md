@@ -1,7 +1,5 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg"><img src="docs/assets/logo-light.svg" alt="" width="48" height="48" align="absmiddle"></picture> cardsift
 
-> **Beta.** Download the latest beta from [Releases](https://github.com/powerwebsitepro/cardsift/releases). Beta testers, see the [beta testing guide](docs/beta-testing.md).
-
 cardsift scans a Windows computer for payment card numbers (PANs) and magnetic stripe track 1 and track 2 data, and writes a report of where it found them. Full card numbers are never written to the report, the console or the logs.
 
 ## What it finds
@@ -122,7 +120,7 @@ cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time y
 
 ## Design
 
-See [docs/design.md](docs/design.md). Testing a beta on your own computer: [docs/beta-testing.md](docs/beta-testing.md).
+See [docs/design.md](docs/design.md). Testing a new version on your own computer and sending results back: [docs/beta-testing.md](docs/beta-testing.md).
 
 ## License
 

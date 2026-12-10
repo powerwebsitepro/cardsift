@@ -56,6 +56,8 @@ Still rated **high** by the current rules after full `C:\` scans of the owner's 
 
 Visa transaction IDs (15 digits), Amex and Discover network reference IDs (15 digits), and store gift cards in the UnionPay or Discover ranges. Masked examples (first 6 and last 4 digits) would settle their prefixes.
 
+Two numbers rated high in a beta tester's Edge cache (`Cache_Data\f_000001`) weren't checked: the file exists only on that PC, and Edge may have cleared it since. Other numbers found in browser caches were IDs in links or page data (see above).
+
 ## Ideas for that phase
 
 - Regression tests with generated values for each row, so a later change can't silently re-rate them.
