@@ -58,7 +58,7 @@ Each finding also has a confidence level, so real card data stands out from look
 | Level | Meaning |
 |---|---|
 | `high` | A card number in text, with a common length. Review these first. |
-| `low` | Found in binary data, an unusual length (12, 13 or 17–19 digits), joined to a word by a hyphen (`VATIT-…`), or part of a list of 4-digit groups (`1234 4111 1111 1111 1111`). Often an ID or random bytes, but can be real. |
+| `low` | Found in binary data, an unusual length (12, 13 or 17–19 digits), joined to a word by a hyphen (`VATIT-…`), part of a list of 4-digit groups (`1234 4111 1111 1111 1111`), or right after `:::` or a random seed call (`default_rng(`, `seed(`). Often an ID or random bytes, but can be real. |
 | `test` | A number card brands and payment processors publish for testing, such as `4111 1111 1111 1111`. |
 
 Every level counts as card data found (exit code 1), and the console lists files with high-confidence findings first. Times are local time with the UTC offset, for example `2026-12-06T21:40:12-05:00`.

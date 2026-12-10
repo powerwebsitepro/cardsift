@@ -1,6 +1,6 @@
 # Numbers that look like card numbers
 
-Saved for a later phase (see "Later" in [design.md](design.md)). Nothing here is implemented yet beyond the rules already listed in design.md's Confidence levels.
+Saved for a later phase (see "Later" in [design.md](design.md)). Nothing here is implemented yet beyond the rules already listed in design.md's Confidence levels. `tests/Cardsift.Detection.Tests/LookAlikeTests.cs` has a test for each row, with generated numbers in the context they were found in, so a rule change can't re-rate one without a test saying so.
 
 A number only gets through if two filters let it:
 
@@ -24,27 +24,28 @@ A number only gets through if two filters let it:
 | Mobile subscriber IDs (IMSI) with Caribbean country codes 34x/37x | 15 | Amex 34/37 | ~10% | **high** (rare) |
 | Network tokens (Apple Pay and Google Pay device numbers) | 16–19 | real card ranges | Always | high: indistinguishable from real cards by design |
 | Merchant IDs that are 16 digits starting 51–55, or 15 digits starting 34/37 | 16 / 15 | Mastercard / Amex | ~10% | **high**; no processor known to issue these |
+| ACH trace numbers from thrift institutions (routing prefix 30) | 15 | Diners 300–305 | ~10% | **high** |
 
 ### Seen in a full scan (December 2026)
 
-Still rated **high** by the current rules after full `C:\` scans of the owner's PC and a beta tester's PC; everything else rated high on the owner's PC was the owner's own test data.
+Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC; everything else rated high on the owner's PC was the owner's own test data. The last column says how they are rated now.
 
-| Look-alike | Where | Context |
-|---|---|---|
-| Sentry project IDs (16 digits) | Adobe Acrobat web resources (`dc-sdk-*-manifest.js` and others); the same number on both PCs | the path of an error-reporting URL: `https://<key>@o<org>.ingest.sentry.io/<project>` |
-| Social media video IDs (16 digits) | Firefox cache (a search results page) | the last part of a video link: `https://www.facebook.com/<page>/videos/<title>/<16 digits>/` |
-| 64-bit registry values written as decimals (16 digits) | Windows Update downloads (`SoftwareDistribution\Download\...\*.manifest`), for example Windows Security's `GracePeriodStates`; the same number on both PCs | `<registryValue name="..." valueType="REG_QWORD" value="<16 digits>" />` |
-| 64-bit hex IDs that happen to have no letters (16 digits) | Windows diagnostics settings (`ProgramData\Microsoft\Diagnosis\DownloadedSettings\utc.allow.json` and `.bk`); the same number on both PCs | JSON patch entries `{"op":"add","path":"/settings/UTCAllow:::<16 hex digits>","value":2}`: the file lists tens of thousands of these IDs, so a few are all 0–9 and pass Luhn |
-| Random number seeds (15–16 digits) | SciPy source and tests | `np.random.default_rng(<seed>)` |
-| PostgreSQL object IDs in groups of four | `postgres.bki` (PostgreSQL and Anaconda) | catalog rows such as `insert ( 1234 ... 1234 1234 1234 1234 - - ... )`: four 4-digit IDs in a row with single-digit fields around them, so the list rule doesn't apply |
-| Pipe-separated values | Edge cache (a Bing page) | `u="12\|1234\|<16 digits>\|<letters>"`: kept high on purpose, because card numbers in pipe-separated exports look the same |
+| Look-alike | Where | Context | Rated now |
+|---|---|---|---|
+| Sentry project IDs (16 digits) | Adobe Acrobat web resources (`dc-sdk-*-manifest.js` and others); the same number on both PCs | the path of an error-reporting URL: `https://<key>@o<org>.ingest.sentry.io/<project>` | high |
+| Social media video IDs (16 digits) | Firefox cache (a search results page) | the last part of a video link: `https://www.facebook.com/<page>/videos/<title>/<16 digits>/` | high |
+| 64-bit registry values written as decimals (16 digits) | Windows Update downloads (`SoftwareDistribution\Download\...\*.manifest`), for example Windows Security's `GracePeriodStates`; the same number on both PCs | `<registryValue name="..." valueType="REG_QWORD" value="<16 digits>" />` | high |
+| 64-bit hex IDs that happen to have no letters (16 digits) | Windows diagnostics settings (`ProgramData\Microsoft\Diagnosis\DownloadedSettings\utc.allow.json` and `.bk`); the same number on both PCs | JSON patch entries `{"op":"add","path":"/settings/UTCAllow:::<16 hex digits>","value":2}`: the file lists tens of thousands of these IDs, so a few are all 0–9 and pass Luhn | low (after `:::`) |
+| Random number seeds (15–16 digits) | SciPy source and tests | `np.random.default_rng(<seed>)` | low (seed call) |
+| PostgreSQL object IDs in groups of four | `postgres.bki` (PostgreSQL and Anaconda) | catalog rows such as `insert ( 1234 ... 1234 1234 1234 1234 - - ... )`: four 4-digit IDs in a row with single-digit fields around them, so the list rule doesn't apply | high |
+| Pipe-separated values | Edge cache (a Bing page) | `u="12\|1234\|<16 digits>\|<letters>"`: kept high on purpose, because card numbers in pipe-separated exports look the same | high |
 
 ## Already rejected
 
 - **15-digit merchant IDs starting 518**: wrong length for Mastercard (16 only). Merchant IDs are 15 characters because of ISO 8583 field 42 (card acceptor ID); terminal IDs (field 41) are 8.
 - **IMEI** (15 digits, Luhn): prefixes 35, 86, 01, 99; the only 15-digit range is Amex 34/37.
 - **SIM card number (ICCID)** (19–20 digits, starts 89, Luhn): 89 isn't a card range.
-- **ACH trace numbers** (15 digits): start with a routing-number prefix (00–12, 21–32…), never 34 or 37.
+- **ACH trace numbers** (15 digits): start with a routing-number prefix (00–12, 21–32…), never 34 or 37 (Amex). Except those starting 300–305: Diners Club takes 15 digits, so they are reported (see the table above).
 - **Timestamps**: Unix ms/µs/ns start with 17; .NET ticks (`639…`) and Windows file times (`134…`) aren't card ranges.
 - **Fuel, fleet, healthcare and private-label gift cards**: ISO industry digits 7 and 8, and most of 60xx and 63xx, are outside the table.
 - **USPS tracking numbers** (20–22 digits) and **dispute reference numbers (ARN)** (23 digits): too long; a longer run of digits is never split.
@@ -60,5 +61,4 @@ Two numbers rated high in a beta tester's Edge cache (`Cache_Data\f_000001`) wer
 
 ## Ideas for that phase
 
-- Regression tests with generated values for each row, so a later change can't silently re-rate them.
 - The rows still rated **high** (14-digit CNPJ and GTIN-14, random 16-digit IDs, bank account numbers) have no pattern that separates them from real cards. Options are context words near the number (`CNPJ`, `GTIN`, `account`), which design.md lists under "Levels, evidence, false-positive rules: After beta".

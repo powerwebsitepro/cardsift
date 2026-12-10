@@ -150,6 +150,54 @@ public class ConfidenceTests
         Assert.Equal(Confidence.High, Single(text).Confidence);
     }
 
+    [Theory]
+    [InlineData("/settings/UTCAllow:::")]       // Windows diagnostics settings: 64-bit hex IDs
+    [InlineData(":::")]                         // at the start of the input
+    [InlineData("np.random.default_rng(")]      // random seeds
+    [InlineData("random.seed(")]
+    [InlineData("torch.manual_seed(")]
+    [InlineData("np.random.SEED(")]
+    [InlineData("Rng(")]
+    public void Number_after_an_id_prefix_is_low(string prefix)
+    {
+        Assert.Equal(Confidence.Low, Single($"x = {prefix}{Generated("4", 16)})").Confidence);
+        Assert.Equal(Confidence.Low, Assert.Single(DetectionSession.Scan(Encoding.Unicode.GetBytes($"{prefix}{Generated("37", 15)})"))).Confidence);
+    }
+
+    [Theory]
+    [InlineData("seed( ")]      // something in between
+    [InlineData("seed(\"")]
+    [InlineData("seed=")]
+    [InlineData("seeds ")]
+    [InlineData("pay(")]        // any other call
+    [InlineData("charge(")]
+    [InlineData("card::")]      // two colons
+    [InlineData("card: ")]
+    public void Number_after_another_prefix_keeps_high(string prefix)
+    {
+        Assert.Equal(Confidence.High, Single($"x = {prefix}{Generated("4", 16)})").Confidence);
+    }
+
+    [Fact]
+    public void Id_prefix_rule_does_not_hide_test_numbers()
+    {
+        Assert.Equal(Confidence.Test, Single($"random.seed({TestCards.Visa})").Confidence);
+    }
+
+    [Fact]
+    public void Id_prefix_split_across_chunks_is_still_low()
+    {
+        // The prefix ends one chunk and the number starts the next: the lane keeps enough symbols to look back.
+        byte[] text = Encoding.UTF8.GetBytes($"x = np.random.default_rng({Generated("4", 16)})");
+        int split = Array.IndexOf(text, (byte)'(') + 1;
+        using var session = new DetectionSession();
+        var findings = new List<Finding>();
+        session.Feed(text.AsSpan(0, split), findings);
+        session.Feed(text.AsSpan(split), findings);
+        session.Complete(findings);
+        Assert.Equal(Confidence.Low, Assert.Single(findings).Confidence);
+    }
+
     [Fact]
     public void List_rule_applies_only_to_grouped_numbers()
     {
