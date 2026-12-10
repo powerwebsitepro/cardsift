@@ -81,9 +81,16 @@ The detector processes about 400 MB/s of typical log text and about 300 MB/s of 
 which keeps the computer responsive. Opening each file (which antivirus checks) often takes longer than reading it,
 so cardsift reads several files at once: 2 in background mode, 4 with `--fast`.
 
-A full scan of the owner's Windows 11 PC (as administrator, in background mode) read 719,481 files, 294 GB, in
-3 h 8 min: about 27 MB/s on average. That scan still read videos, audio, fonts and archives; they are skipped now,
-so a scan today reads less. Times from other PCs will be added after beta testing.
+Full scans of `C:\` (the data read leaves out the images, videos, audio, fonts and archives that are skipped):
+
+| PC | Version and mode | Files read | Data read | Time | Average |
+|---|---|---|---|---|---|
+| Owner's Windows 11 laptop | 0.1.0-beta.3, administrator, `--fast` (4 files at once) | 711,747 | 187 GB | 30 min | 103 MB/s |
+| Owner's Windows 11 laptop | 0.1.0-beta.2, standard user, background mode (1 file at a time) | 619,618 | 148 GB | 2 h 39 min | 16 MB/s |
+| A beta tester's PC | 0.1.0-beta.2, administrator, background mode (1 file at a time) | 355,107 | 126 GB | 1 h 33 min | 22 MB/s |
+
+Times depend most on the disk, the antivirus and the mode: in the owner's measurements, background mode read about
+half as many files a second as `--fast`.
 
 ## Download and verify
 
