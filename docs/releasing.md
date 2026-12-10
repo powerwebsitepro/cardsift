@@ -17,6 +17,8 @@ Releases are built only by the `Release` GitHub Actions workflow (`.github/workf
    ```
 
 5. The workflow checks that the tag matches `<Version>` in `Directory.Build.props`, builds, runs all tests, publishes `cardsift.exe`, checks that `cardsift --version` matches the tag, writes `SHA256SUMS.txt`, creates a signed build attestation, and publishes the GitHub release. Tags with a `-` (such as `-beta.4`) become pre-releases.
+
+   Once code signing is set up ([signing.md](signing.md)), the workflow stops before publishing and waits for the signing request to be approved on SignPath.io (up to about two hours). Approve it there; the workflow then checks the signature, writes the checksum for the signed exe and publishes. If it isn't approved, nothing is published.
 6. Edit the release notes on GitHub if needed.
 
 ## Tags are permanent
