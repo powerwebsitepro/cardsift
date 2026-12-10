@@ -16,7 +16,10 @@ public enum Confidence
 {
     /// <summary>A card number in text, with a common length. Review these first.</summary>
     High,
-    /// <summary>Found in binary data, or an unusual length (12, 13 or 17–19 digits): often a long ID or random bytes.</summary>
+    /// <summary>
+    /// Found in binary data, an unusual length (12, 13 or 17–19 digits), or in a context that marks an ID or a list of
+    /// numbers (see docs/design.md): often a long ID or random bytes.
+    /// </summary>
     Low,
     /// <summary>A card number that card brands and payment processors publish for testing.</summary>
     Test,

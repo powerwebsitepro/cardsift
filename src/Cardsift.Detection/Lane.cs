@@ -217,11 +217,12 @@ internal sealed class Lane : IDisposable
     }
 
     // Test numbers first, then anything outside text, joined to a word by a hyphen, part of a list of digit groups,
-    // or with a length real cards rarely have.
+    // after ::: or a random seed call, or with a length real cards rarely have.
     // The masked number has one character per digit, so its length is the number of digits.
     internal static Confidence Rate(SymbolMatch match, bool inText) =>
         match.IsTestNumber ? Confidence.Test
-        : !inText || match.AfterHyphenatedWord || match.InNumberList || match.MaskedPan.Length is 12 or 13 or >= 17 ? Confidence.Low
+        : !inText || match.AfterHyphenatedWord || match.InNumberList || match.AfterIdPrefix
+            || match.MaskedPan.Length is 12 or 13 or >= 17 ? Confidence.Low
         : Confidence.High;
 
     private void CountNewlinesTo(long absolute)

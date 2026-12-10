@@ -68,16 +68,22 @@ public class LookAlikeTests
         Assert.Equal(Confidence.High, Rate(context, prefix, length));
     }
 
-    // "Seen in a full scan (December 2026)": all still rated high.
+    // "Seen in a full scan (December 2026)"
+
+    [Theory]
+    [InlineData("{{\"op\":\"add\",\"path\":\"/settings/UTCAllow:::{0}\",\"value\":2}}", "4", 16)] // hex ID, no letters
+    [InlineData("rng = np.random.default_rng({0})", "4", 16)]                                  // random seed
+    [InlineData("rng = np.random.default_rng({0})", "37", 15)]
+    public void Look_alike_seen_in_a_full_scan_after_an_id_prefix_is_low(string context, string prefix, int length)
+    {
+        Assert.Equal(Confidence.Low, Rate(context, prefix, length));
+    }
 
     [Theory]
     [InlineData("\"dsn\":\"https://0123abcd@o123456.ingest.sentry.io/{0}\"", "4", 16)]          // Sentry project ID
     [InlineData("<a href=\"https://www.facebook.com/page/videos/some-title/{0}/\">", "4", 16)]  // video ID
     [InlineData("<registryValue name=\"GracePeriodStates\" valueType=\"REG_QWORD\" value=\"{0}\" />", "4", 16)]
-    [InlineData("{{\"op\":\"add\",\"path\":\"/settings/UTCAllow:::{0}\",\"value\":2}}", "4", 16)] // hex ID, no letters
-    [InlineData("rng = np.random.default_rng({0})", "4", 16)]                                  // random seed
-    [InlineData("rng = np.random.default_rng({0})", "37", 15)]
-    [InlineData("u=\"12|1234|{0}|abc\"", "4", 16)]                                              // pipe-separated: high on purpose
+    [InlineData("u=\"12|1234|{0}|abc\"", "4", 16)]                                             // pipe-separated: high on purpose
     public void Look_alike_seen_in_a_full_scan_is_still_high(string context, string prefix, int length)
     {
         Assert.Equal(Confidence.High, Rate(context, prefix, length));

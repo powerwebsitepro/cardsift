@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace Cardsift.Detection;
 
 /// <summary>A match found by <see cref="SymbolMatcher"/>. Start and End are symbol indices (End exclusive).</summary>
-internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false, bool AfterHyphenatedWord = false, bool InNumberList = false);
+internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false, bool AfterHyphenatedWord = false, bool InNumberList = false, bool AfterIdPrefix = false);
 
 /// <summary>
 /// Matches card numbers and track data in a span of "symbols": one byte per character, where ASCII
@@ -51,7 +51,7 @@ internal static class SymbolMatcher
 
     /// <summary>
     /// Symbols before a match that the matcher may look at: a decimal point or hyphen and the character before it,
-    /// or a group of four digits, its separator and the character before the group.
+    /// a group of four digits, its separator and the character before the group, or <c>seed(</c>.
     /// </summary>
     public const int LookBehind = 6;
 
@@ -74,6 +74,36 @@ internal static class SymbolMatcher
     /// <c>order-123...</c>: usually an identifier, so such a finding is rated low.
     /// </summary>
     private static bool AfterHyphenatedWord(ReadOnlySpan<byte> s, int p) => p >= 2 && s[p - 1] == '-' && IsJoining(s[p - 2]);
+
+    /// <summary>
+    /// True when the digits at <paramref name="p"/> come right after <c>:::</c>, as in the Windows diagnostics settings
+    /// <c>UTCAllow:::&lt;64-bit hex ID&gt;</c>, or are the first argument of a random seed call, <c>rng(</c> or
+    /// <c>seed(</c> in any case, as in <c>np.random.default_rng(...)</c> or <c>random.seed(...)</c>. Such a finding
+    /// is rated low. Nothing may come in between: <c>seed( 4111...</c> keeps its level.
+    /// </summary>
+    private static bool AfterIdPrefix(ReadOnlySpan<byte> s, int p) =>
+        EndsWith(s, p, ":::"u8) || EndsWith(s, p, "rng("u8) || EndsWith(s, p, "seed("u8);
+
+    // True when the symbols just before p are the lowercase ASCII text, ignoring the case of letters in s.
+    private static bool EndsWith(ReadOnlySpan<byte> s, int p, ReadOnlySpan<byte> text)
+    {
+        if (p < text.Length)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> before = s.Slice(p - text.Length, text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            byte b = before[i];
+            if ((b is >= (byte)'A' and <= (byte)'Z' ? (byte)(b | 0x20) : b) != text[i])
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>
     /// True when a grouped number (<c>4111 1111 1111 1111</c>) has another group of exactly four digits right before or
@@ -155,7 +185,12 @@ internal static class SymbolMatcher
 
         if (TryTrack2(s, p, p, out match) || (TryPan(s, p, out match) && (includeDecimals || !BeforeDecimalPoint(s, match.End))))
         {
-            match = match with { AfterHyphenatedWord = AfterHyphenatedWord(s, p), InNumberList = InNumberList(s, match.Start, match.End) };
+            match = match with
+            {
+                AfterHyphenatedWord = AfterHyphenatedWord(s, p),
+                InNumberList = InNumberList(s, match.Start, match.End),
+                AfterIdPrefix = AfterIdPrefix(s, p),
+            };
             return true;
         }
 
