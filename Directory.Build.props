@@ -13,7 +13,7 @@
     <Deterministic>true</Deterministic>
     <!-- Restore for the release runtime too, so packages.lock.json is the same for builds and releases. -->
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
-    <Version>0.1.0-beta.3</Version>
+    <Version>0.1.0</Version>
     <Authors>cardsift contributors</Authors>
     <Copyright>Copyright cardsift contributors</Copyright>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
