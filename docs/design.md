@@ -282,7 +282,7 @@ Met on 2026-12-09 with `0.1.0-beta.3`. For criterion 3: full scans as administra
 - Started with `README.md`, `LICENSE`, `SECURITY.md`, `.gitignore`, `.editorconfig`; `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` added in phase 1.
 - Third-party runtime packages are allowed; a pull request adding one says which package, why, and who maintains it. Versions are locked with `packages.lock.json`.
 - Semantic versioning: `0.1.0-beta.1` … `0.1.0` (MVP) → `0.2.0` … → `1.0.0`.
-- Releases are built only by GitHub Actions from a tag. Each release has a single self-contained `cardsift.exe` (no installer; trimmed, so the parts of .NET it never calls are left out: about 13 MB instead of 74 MB; the release workflow scans a few test files with it, because the tests run untrimmed), `SHA256SUMS.txt`, a GitHub artifact attestation and release notes. Code signing (SignPath) after beta; until then Windows SmartScreen warns.
+- Releases are built only by GitHub Actions from a tag. Each release has a single self-contained `cardsift.exe` (no installer; trimmed, so the parts of .NET it never calls are left out: about 13 MB instead of 74 MB; the release workflow scans a few test files with it, because the tests run untrimmed), `SHA256SUMS.txt`, a GitHub artifact attestation and release notes. Code signing through SignPath Foundation: the release workflow sends the exe to SignPath, which signs it after a person approves the request; once signing is on, a release is never published unsigned ([signing.md](signing.md)). Until SignPath accepts the project, releases are unsigned and Windows SmartScreen warns.
 - **Name check** (2026-12-09; a quick search, not a legal clearance): the USPTO trademark search finds no live or dead mark for `cardsift`, `card sift` or names that sound like it, and a web search finds no product using the name. The closest marks are **SIFT** by Sift Science (registered, serial 88358059, class 42: fraud prevention for online payments), which is in the same field; **SIFT** and **SIFT WORKSTATION** (pending, class 9: digital forensic software, from Harbingers LLC and SANS's parent company); and **RED SIFT** (cybersecurity). Many software marks ending in -SIFT, from different owners, are registered side by side (STOCKSIFT, DEALSIFT, LINESIFT, TRUTHSIFT). Fine for an open-source tool; before registering the name or selling cardsift, have a trademark attorney do a full search, because Sift Science could object.
 
 ---
@@ -304,5 +304,5 @@ Met on 2026-12-09 with `0.1.0-beta.3`. For criterion 3: full scans as administra
 | Linux | Later |
 | NuGet package for `Cardsift.Detection` | Decide later |
 | Aikido Safe Chain | Later |
-| SignPath code signing | After beta |
+| SignPath code signing | Workflow ready; waiting for SignPath Foundation to accept the project ([signing.md](signing.md)) |
 | USPTO trademark check for the name | Done 2026-12-09 (section 8); a full search by an attorney before registering the name |

@@ -31,6 +31,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
+      unsigned-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,11 +118,84 @@ jobs:
           path: release/
           retention-days: 3
 
+      # The exe alone, for SignPath (the sign job below). SignPath takes it from this run's artifacts, which is how it
+      # checks that GitHub Actions built it.
+      - name: Upload cardsift.exe for signing
+        id: upload-unsigned
+        if: github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cardsift-unsigned
+          path: release/cardsift.exe
+          retention-days: 3
+
+  # Code signing through SignPath Foundation (docs/signing.md). Runs only for a tag push, and only once the repository
+  # variable SIGNPATH_ORGANIZATION_ID is set; until then releases are published unsigned. Once it is set, a release
+  # is never published unsigned: if signing fails or isn't approved, nothing is published.
+  # This job runs no code from the repository: it sends the build to SignPath, which signs it after someone
+  # approves the request there, then checks the signed file.
+  sign:
+    name: Sign cardsift.exe
+    needs: build
+    if: github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != ''
+    runs-on: windows-latest
+    # Includes the wait for a person to approve the signing request on SignPath.
+    timeout-minutes: 120
+    # Holds the SIGNPATH_API_TOKEN secret, so only jobs that name this environment can read it.
+    environment: signing
+    permissions:
+      actions: read   # SignPath downloads the unsigned build from this run
+      contents: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - name: Sign with SignPath (waits for approval)
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: cardsift
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ needs.build.outputs.unsigned-artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 6600
+          output-artifact-directory: signed
+
+      - name: Check the signature and write checksums
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature signed/cardsift.exe
+          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sig.Status -ne 'Valid') { throw "cardsift.exe signature is $($sig.Status): $($sig.StatusMessage)" }
+          if ($sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+            throw "cardsift.exe is signed by '$($sig.SignerCertificate.Subject)', expected SignPath Foundation."
+          }
+          # Without a timestamp the signature stops being valid when the certificate expires.
+          if (-not $sig.TimeStamperCertificate) { throw "cardsift.exe signature has no timestamp." }
+          $reported = (& signed/cardsift.exe --version).Trim()
+          if ($reported -ne "cardsift $env:VERSION") { throw "Signed cardsift.exe reports '$reported', expected 'cardsift $env:VERSION'." }
+          # Signing changes the file, so the checksum is written again.
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item signed/cardsift.exe release/cardsift.exe
+          $hash = (Get-FileHash release/cardsift.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  cardsift.exe" | Out-File -FilePath release/SHA256SUMS.txt -Encoding ascii
+          Get-Content release/SHA256SUMS.txt
+
+      - name: Upload signed build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cardsift-release-signed
+          path: release/
+          retention-days: 3
+
   # Only a tag push publishes. This job runs no code from the repository: it attests and publishes the build.
+  # It publishes the signed build when the sign job ran, and the unsigned one only when signing isn't set up.
   publish:
     name: Publish release
-    needs: build
-    if: github.event_name == 'push'
+    needs: [build, sign]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success'
+      && (needs.sign.result == 'success' || needs.sign.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -140,7 +214,7 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cardsift-release
+          name: ${{ needs.sign.result == 'success' && 'cardsift-release-signed' || 'cardsift-release' }}
           path: release
 
       - name: Check the checksum

@@ -8,6 +8,8 @@
     <!-- Trim warnings in every build, not only when publishing. -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <Description>cardsift command-line scanner.</Description>
+    <!-- Checked by SignPath before signing (docs/signing.md). -->
+    <Product>cardsift</Product>
   </PropertyGroup>
   <!-- Windows x64 only for now. Release build: dotnet publish src/Cardsift.Cli -c Release -->
   <PropertyGroup>
