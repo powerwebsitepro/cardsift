@@ -25,6 +25,29 @@ public enum Confidence
     Test,
 }
 
+/// <summary>
+/// Why a finding got its level: every rule that applied. <see cref="TestNumber"/> makes it <see cref="Confidence.Test"/>,
+/// any other rule <see cref="Confidence.Low"/>, and none <see cref="Confidence.High"/>.
+/// </summary>
+[Flags]
+public enum Evidence
+{
+    /// <summary>No rule applied: a card number in text, with a common length.</summary>
+    None = 0,
+    /// <summary>The whole number is a published test number.</summary>
+    TestNumber = 1,
+    /// <summary>Found in binary data, not text.</summary>
+    Binary = 1 << 1,
+    /// <summary>12, 13 or 17–19 digits long.</summary>
+    UnusualLength = 1 << 2,
+    /// <summary>Joined to a word by a hyphen, as in <c>VATIT-…</c>.</summary>
+    HyphenatedWord = 1 << 3,
+    /// <summary>A grouped number with another group of four digits right before or after it.</summary>
+    NumberList = 1 << 4,
+    /// <summary>Right after <c>:::</c> or a random seed call (<c>rng(</c>, <c>seed(</c>).</summary>
+    IdPrefix = 1 << 5,
+}
+
 /// <summary>The text encoding a finding was found in.</summary>
 public enum TextEncodingKind
 {
@@ -56,6 +79,9 @@ public sealed record Finding(
 {
     /// <summary>How likely this is to be real card data. Every level is still reported and counts as card data found.</summary>
     public Confidence Confidence { get; init; }
+
+    /// <summary>Why the finding got its <see cref="Confidence"/>: every rule that applied.</summary>
+    public Evidence Evidence { get; init; }
 }
 
 /// <summary>Helpers for report names.</summary>
@@ -76,6 +102,20 @@ public static class FindingNames
         Confidence.Test => "test",
         _ => "high",
     };
+
+    private static readonly (Evidence Flag, string Name)[] EvidenceNames =
+    [
+        (Evidence.TestNumber, "test_number"),
+        (Evidence.Binary, "binary"),
+        (Evidence.UnusualLength, "unusual_length"),
+        (Evidence.HyphenatedWord, "hyphenated_word"),
+        (Evidence.NumberList, "number_list"),
+        (Evidence.IdPrefix, "id_prefix"),
+    ];
+
+    /// <summary>Report names for every rule in <paramref name="evidence"/>, in a fixed order; empty for none.</summary>
+    public static IEnumerable<string> ToReportNames(this Evidence evidence) =>
+        EvidenceNames.Where(e => (evidence & e.Flag) != 0).Select(e => e.Name);
 
     /// <summary>Report name for an encoding.</summary>
     public static string ToReportName(this TextEncodingKind encoding) => encoding switch

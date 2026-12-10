@@ -198,6 +198,59 @@ public class ConfidenceTests
         Assert.Equal(Confidence.Low, Assert.Single(findings).Confidence);
     }
 
+    [Theory]
+    [InlineData("card {0}", "4", 16, Evidence.None)]
+    [InlineData("id {0}", "4", 13, Evidence.UnusualLength)]
+    [InlineData("id {0}", "62", 18, Evidence.UnusualLength)]
+    [InlineData("VATIT-{0}", "37", 15, Evidence.HyphenatedWord)]
+    [InlineData("order-{0}", "4", 19, Evidence.HyphenatedWord | Evidence.UnusualLength)]
+    [InlineData("random.seed({0})", "4", 16, Evidence.IdPrefix)]
+    [InlineData("UTCAllow:::{0}", "4", 13, Evidence.IdPrefix | Evidence.UnusualLength)]
+    public void Evidence_lists_every_rule_that_applied(string format, string prefix, int length, Evidence expected)
+    {
+        Finding f = Single(string.Format(System.Globalization.CultureInfo.InvariantCulture, format, Generated(prefix, length)));
+        Assert.Equal(expected, f.Evidence);
+        Assert.Equal(expected == Evidence.None ? Confidence.High : Confidence.Low, f.Confidence);
+    }
+
+    [Fact]
+    public void Evidence_for_a_list_of_groups()
+    {
+        Finding f = Single($"ids 1234 {Grouped(Generated("4", 16))}");
+        Assert.Equal(Evidence.NumberList, f.Evidence);
+    }
+
+    [Fact]
+    public void Evidence_in_binary_data()
+    {
+        Assert.Equal(Evidence.Binary, SingleInBinary(Generated("4", 16)).Evidence);
+        Assert.Equal(Evidence.Binary | Evidence.UnusualLength, SingleInBinary(Generated("4", 19)).Evidence);
+    }
+
+    [Fact]
+    public void Test_number_keeps_the_other_rules_in_its_evidence()
+    {
+        Assert.Equal(Evidence.TestNumber, Single($"card {TestCards.Visa}").Evidence);
+        Finding f = SingleInBinary(TestCards.Visa);
+        Assert.Equal(Confidence.Test, f.Confidence);
+        Assert.Equal(Evidence.TestNumber | Evidence.Binary, f.Evidence);
+        Assert.Equal(Evidence.TestNumber | Evidence.HyphenatedWord, Single($"PAN-{TestCards.Visa}").Evidence);
+    }
+
+    [Fact]
+    public void Evidence_report_names_are_fixed_and_ordered()
+    {
+        Assert.Empty(Evidence.None.ToReportNames());
+        Assert.Equal(
+            ["test_number", "binary", "unusual_length", "hyphenated_word", "number_list", "id_prefix"],
+            (Evidence.IdPrefix | Evidence.NumberList | Evidence.HyphenatedWord | Evidence.UnusualLength | Evidence.Binary | Evidence.TestNumber).ToReportNames());
+        // Every flag has a name, so no rule can be left out of the report.
+        foreach (Evidence e in Enum.GetValues<Evidence>().Where(e => e != Evidence.None))
+        {
+            Assert.Single(e.ToReportNames());
+        }
+    }
+
     [Fact]
     public void List_rule_applies_only_to_grouped_numbers()
     {
