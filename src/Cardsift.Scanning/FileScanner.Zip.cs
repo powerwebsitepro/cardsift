@@ -110,6 +110,19 @@ internal sealed partial class FileScanner
             ushort[]? methods = null;
             bool methodsRead = false;
             int index = -1;
+
+            // Entries in a compression method .NET can't read are listed once per ZIP, not once each: some apps keep
+            // their data in ZIPs of thousands of entries in their own method, which would bury the rest of the report.
+            string? firstUnsupported = null;
+            int unsupportedCount = 0;
+            void ListUnsupported()
+            {
+                if (unsupportedCount > 0)
+                {
+                    onEvent(FileEvent.NotScanned(firstUnsupported, NotScannedReason.UnsupportedCompression, unsupportedCount));
+                }
+            }
+
             foreach (ZipArchiveEntry entry in list)
             {
                 index++;
@@ -147,7 +160,16 @@ internal sealed partial class FileScanner
                     }
 
                     bool unsupported = methods is not null && index < methods.Length && methods[index] is not (0 or 8 or 9);
-                    onEvent(FileEvent.NotScanned(name, unsupported ? NotScannedReason.UnsupportedCompression : NotScannedReason.Damaged));
+                    if (unsupported)
+                    {
+                        firstUnsupported ??= name;
+                        unsupportedCount++;
+                    }
+                    else
+                    {
+                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Damaged));
+                    }
+
                     continue;
                 }
 
@@ -159,6 +181,7 @@ internal sealed partial class FileScanner
                             _entries++;
                             break;
                         case EntryOutcome.TooLarge:
+                            ListUnsupported();
                             return ArchiveOutcome.TooLarge;
                         case EntryOutcome.Damaged:
                             onEvent(FileEvent.NotScanned(name, NotScannedReason.Damaged));
@@ -169,6 +192,7 @@ internal sealed partial class FileScanner
                 }
             }
 
+            ListUnsupported();
             return ArchiveOutcome.Read;
         }
     }

@@ -170,8 +170,8 @@ public sealed class ScanResult
 
     /// <summary>
     /// <c>not_scanned</c> records written, other than containers: files and folders skipped because they were
-    /// locked, access denied, gone, cloud-only, or couldn't be read, and ZIP entries that were encrypted, damaged or
-    /// compressed in a way .NET can't read. They don't make the scan incomplete.
+    /// locked, access denied, gone, cloud-only, or couldn't be read, and ZIP entries that were encrypted or damaged, and
+    /// ZIPs with entries compressed in a way .NET can't read (one record per ZIP, however many entries). They don't make the scan incomplete.
     /// </summary>
     public long NotScanned { get; set; }
 

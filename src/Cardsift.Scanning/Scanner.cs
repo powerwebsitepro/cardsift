@@ -225,7 +225,7 @@ public static class Scanner
             {
                 // A ZIP entry (or, with no entry, the rest of a ZIP or gzip file) that wasn't scanned. Like containers on
                 // disk, archives inside a ZIP or gzip file are a known gap, counted separately.
-                report.WriteNotScanned(path, e.Reason, e.Entry);
+                report.WriteNotScanned(path, e.Reason, e.Entry, e.Entries);
                 if (e.Reason == NotScannedReason.Container)
                 {
                     result.Containers++;

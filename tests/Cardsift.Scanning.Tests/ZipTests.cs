@@ -30,6 +30,34 @@ public class ZipTests
 
     private static int CentralHeader(byte[] zip) => zip.AsSpan().IndexOf("PK\u0001\u0002"u8);
 
+    /// <summary>
+    /// Sets the compression method of the entries at <paramref name="indexes"/> (in order) in both their local and
+    /// central headers. Only for stored entries whose data has no "PK".
+    /// </summary>
+    private static byte[] WithMethod(byte[] zip, ushort method, params int[] indexes)
+    {
+        foreach ((byte[] signature, int field) in new[] { ("PK\u0003\u0004"u8.ToArray(), 8), ("PK\u0001\u0002"u8.ToArray(), 10) })
+        {
+            int at = -1;
+            for (int i = 0; ; i++)
+            {
+                int next = zip.AsSpan(at + 1).IndexOf(signature);
+                if (next < 0)
+                {
+                    break;
+                }
+
+                at += 1 + next;
+                if (indexes.Contains(i))
+                {
+                    BinaryPrimitives.WriteUInt16LittleEndian(zip.AsSpan(at + field), method);
+                }
+            }
+        }
+
+        return zip;
+    }
+
     private static ScanResult Run(TempFolder t) => Scanner.Run(new ScanOptions
     {
         Targets = [t.Data],
@@ -146,7 +174,57 @@ public class ZipTests
         JsonElement skipped = Assert.Single(Records(r, "not_scanned"));
         Assert.Equal("unsupported_compression", skipped.GetProperty("reason").GetString());
         Assert.Equal("lzma.txt", skipped.GetProperty("entry").GetString());
+        Assert.Equal(1, skipped.GetProperty("entries").GetInt32());
         Assert.Equal(1, r.Findings);
+    }
+
+    [Fact]
+    public void Entries_with_an_unsupported_compression_method_are_listed_once_per_zip()
+    {
+        // Like the game data some apps keep in ZIPs of thousands of entries in their own method.
+        byte[] zip = WithMethod(Zip(
+            ("data/a.bin", Text("aaaa"), false),
+            ("data/b.bin", Text("bbbb"), false),
+            ("ok.txt", Text($"card {TestCards.GeneratedMastercard}"), false),
+            ("data/c.bin", Text("cccc"), false),
+            ("bad.txt", Text(new string('x', 2000) + TestCards.GeneratedVisa), true)), 34, 0, 1, 3);
+        int data = CentralHeader(zip); // break the Deflate data of bad.txt, the last entry: a damaged entry is still listed by itself
+        int badLocal = zip.AsSpan(0, data).LastIndexOf("PK\u0003\u0004"u8);
+        zip[badLocal + 30 + BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(badLocal + 26)) + BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(badLocal + 28))] = 0x07;
+        using var t = new TempFolder();
+        t.WriteBytes("game.archive", zip);
+        ScanResult r = Run(t);
+
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        Assert.Equal("ok.txt", Assert.Single(Records(r, "finding")).GetProperty("entry").GetString());
+        List<JsonElement> skipped = Records(r, "not_scanned");
+        Assert.Equal(["damaged", "unsupported_compression"], skipped.Select(e => e.GetProperty("reason").GetString()));
+        Assert.Equal("bad.txt", skipped[0].GetProperty("entry").GetString());
+        Assert.False(skipped[0].TryGetProperty("entries", out _));
+        Assert.Equal("data/a.bin", skipped[1].GetProperty("entry").GetString());
+        Assert.Equal(3, skipped[1].GetProperty("entries").GetInt32());
+        Assert.Equal(2, r.NotScanned);
+        Assert.Equal(2, Summary(r).GetProperty("not_scanned").GetInt64());
+    }
+
+    [Fact]
+    public void Unsupported_entries_of_a_zip_inside_are_listed_once_for_that_zip()
+    {
+        byte[] inner = WithMethod(Zip(("a.bin", Text("aaaa"), false), ("b.bin", Text("bbbb"), false)), 14, 0, 1);
+        byte[] outer = Zip(("inner.zip", inner, false), ("c.bin", Text("cccc"), false));
+        // Mark c.bin in the outer ZIP too, so each ZIP gets its own record. The inner ZIP's headers are inside the
+        // outer one's data, so c.bin's are found from the end: the last local header and the last central one.
+        BinaryPrimitives.WriteUInt16LittleEndian(outer.AsSpan(outer.AsSpan().LastIndexOf("PK\u0003\u0004"u8) + 8), 14);
+        BinaryPrimitives.WriteUInt16LittleEndian(outer.AsSpan(outer.AsSpan().LastIndexOf("PK\u0001\u0002"u8) + 10), 14);
+        using var t = new TempFolder();
+        t.WriteBytes("outer.zip", outer);
+        ScanResult r = Run(t);
+
+        Assert.Equal(ScanStatus.Complete, r.Status);
+        List<JsonElement> skipped = Records(r, "not_scanned");
+        Assert.All(skipped, e => Assert.Equal("unsupported_compression", e.GetProperty("reason").GetString()));
+        Assert.Equal(["inner.zip > a.bin", "c.bin"], skipped.Select(e => e.GetProperty("entry").GetString()));
+        Assert.Equal([2, 1], skipped.Select(e => e.GetProperty("entries").GetInt32()));
     }
 
     [Fact]
