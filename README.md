@@ -35,7 +35,7 @@ Scan complete.
   Finished:         2026-12-06 23:02:47 (took 1 h 22 min)
   Run as:           administrator
   Files scanned:    412,907 (183.4 GB at 38.2 MB/s)
-  ZIP files:        7,962 opened (96,512 files inside scanned)
+  Archives:         7,962 opened (96,512 files inside scanned)
   Card data found:  4 in 3 files (2 high confidence, 1 low, 1 test number)
     C:\Users\pat\Documents\exports\orders.csv: 2 (first: 400012******9017, line 14)
     C:\Users\pat\Downloads\old-backup.bin: 1 (low confidence, first: 541234******1232, offset 5,120)
@@ -124,7 +124,7 @@ Privacy: This program will not transfer any information to other networked syste
 ## Known gaps
 
 - Card numbers inside longer runs of digits (for example fixed-width records) aren't detected.
-- ZIP files, and Office files and other formats built on ZIP (DOCX, XLSX, PPTX, JAR, ...), are opened and the files inside scanned; a finding's `entry` in the report says where. Not opened: other compressed archives (gzip and `.tgz`, 7z, RAR, bzip2, xz, zstd, CAB) and archives inside a ZIP. Password-protected, damaged or unusually compressed entries are listed as not scanned (`encrypted`, `damaged`, `unsupported_compression`), and a ZIP that expands more than any real ZIP can (a ZIP bomb) as `archive_too_large`.
+- ZIP files, and Office files and other formats built on ZIP (DOCX, XLSX, PPTX, JAR, ...), are opened and the files inside scanned; a finding's `entry` in the report says where. gzip files (`.gz`, and `.tgz` with the tar inside) are decompressed and scanned; their findings have no `entry`. Not opened: other compressed archives (7z, RAR, bzip2, xz, zstd, CAB) and archives inside a ZIP or gzip file. Password-protected, damaged or unusually compressed entries are listed as not scanned (`encrypted`, `damaged`, `unsupported_compression`), and a ZIP or gzip file that expands more than any real archive can (a ZIP bomb) as `archive_too_large`.
 - In Word documents, a card number split across formatting runs (for example a change of font in the middle of it) isn't found. In Excel, a card number typed as a number is already cut to 15 digits in the file; numbers entered as text are found.
 - PDFs are scanned as raw bytes, which misses text in compressed streams; they're listed in the report as not scanned. Plain `.tar` files aren't compressed, so they are scanned.
 - Image files (JPEG, PNG, GIF, BMP, TIFF, camera raw, WebP, ICO, HEIC, AVIF, PSD, JPEG 2000, JPEG XL and others) aren't scanned, so card numbers in photos or scans of cards aren't found. cardsift recognizes images by their contents, not their names, and counts them in the summary (`Images` on screen, `images_skipped` in the report).

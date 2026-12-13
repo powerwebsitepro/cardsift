@@ -11,7 +11,7 @@ internal enum FileOutcome
     Error,
 }
 
-internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsZip = false, long ZipEntries = 0);
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0);
 
 /// <summary>
 /// Scans one file at a time with one reusable, pinned read buffer and one detection session.
@@ -148,6 +148,12 @@ internal sealed partial class FileScanner : IDisposable
                     if (stream.CanSeek && ContainerFormats.IsZip(_buffer.AsSpan(0, n)))
                     {
                         return ReadZip(stream, onEvent, pause, cancellation, ref used);
+                    }
+
+                    // Decompressed from the start, so it too needs a stream that can go back there.
+                    if (stream.CanSeek && ContainerFormats.IsGzip(_buffer.AsSpan(0, n)))
+                    {
+                        return ReadGzip(stream, onEvent, pause, cancellation, ref used);
                     }
 
                     if (ContainerFormats.IsArchive(_buffer.AsSpan(0, n)))

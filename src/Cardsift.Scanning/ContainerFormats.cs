@@ -2,23 +2,27 @@ namespace Cardsift.Scanning;
 
 /// <summary>
 /// Recognizes compressed archives and other containers by their first bytes. ZIP files (and the formats built on
-/// it: DOCX, XLSX, JAR, ...) are opened and their entries scanned (see <see cref="FileScanner"/>). Files inside
-/// other archives are not opened, so those are listed in the report as not scanned (<c>container</c>).
+/// it: DOCX, XLSX, JAR, ...) are opened and their entries scanned, and gzip files are decompressed and scanned
+/// (see <see cref="FileScanner"/>). Files inside other archives are not opened, so those are listed in the report as
+/// not scanned (<c>container</c>).
 /// </summary>
 /// <remarks>
-/// Other archives (gzip, 7z, RAR, bzip2, xz, zstd, CAB, spanned ZIP) are skipped after the first read: their
+/// Other archives (7z, RAR, bzip2, xz, zstd, CAB, spanned ZIP) are skipped after the first read: their
 /// compressed bytes hold no readable card numbers, only false positives. PDF is still scanned raw,
 /// because some PDFs store their text uncompressed. tar is not an archive here: it stores files byte for byte,
 /// so scanning it raw finds card numbers in the files inside.
 /// </remarks>
 internal static class ContainerFormats
 {
+    // gzip with the Deflate method, the only one defined.
+    private static readonly byte[] GzipSignature = [0x1F, 0x8B, 0x08];
+
     private static readonly byte[][] ArchiveSignatures =
     [
         "PK\u0003\u0004"u8.ToArray(),                               // ZIP, DOCX, XLSX, PPTX, JAR, APK, ...
         "PK\u0005\u0006"u8.ToArray(),                               // empty ZIP
         "PK\u0007\u0008"u8.ToArray(),                               // spanned ZIP
-        [0x1F, 0x8B, 0x08],                                         // gzip (.gz, .tgz), deflate method
+        GzipSignature,                                              // gzip (.gz, .tgz)
         [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C],                       // 7z
         "Rar!\u001A\u0007"u8.ToArray(),                             // RAR 4 and 5
         [0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00],                       // xz (.xz, .txz)
@@ -49,6 +53,9 @@ internal static class ContainerFormats
     /// A spanned ZIP (<c>PK 07 08</c>) is one part of a set and can't be read on its own.
     /// </summary>
     public static bool IsZip(ReadOnlySpan<byte> start) => start.StartsWith("PK\u0003\u0004"u8) || start.StartsWith("PK\u0005\u0006"u8);
+
+    /// <summary>True for a gzip file (<c>.gz</c>, <c>.tgz</c>), which cardsift decompresses and scans.</summary>
+    public static bool IsGzip(ReadOnlySpan<byte> start) => start.StartsWith(GzipSignature);
 
     /// <summary>True for PDF, which is scanned raw but listed as a container (its streams are usually compressed).</summary>
     public static bool IsPdf(ReadOnlySpan<byte> start) => start.StartsWith("%PDF-"u8);
