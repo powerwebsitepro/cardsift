@@ -84,6 +84,15 @@ public class LookAlikeTests
     [InlineData("<a href=\"https://www.facebook.com/page/videos/some-title/{0}/\">", "4", 16)]  // video ID
     [InlineData("<registryValue name=\"GracePeriodStates\" valueType=\"REG_QWORD\" value=\"{0}\" />", "4", 16)]
     [InlineData("u=\"12|1234|{0}|abc\"", "4", 16)]                                             // pipe-separated: high on purpose
+    [InlineData("{{\"asinId\":\"B07VC8BZB1\",\"adId\":\"{0}\",\"lowResImage\":\"x.jpg\"}}", "300", 15)] // Amazon ad ID
+    [InlineData("\"encryptedMerchantId\":\"A82951HIGDZVV\",\"campaignId\":\"{0}\",", "301", 15)]       // Amazon campaign ID
+    [InlineData("\\u0026quot;B0FJY1M561:{0}\\u0026quot;,", "301", 15)]                                 // ASIN:ad ID pair
+    [InlineData("log-action.html?qualifier=1774144862&amp;id={0}&amp;widgetName=sp_detail2", "2342", 16)] // Amazon tracking ID
+    [InlineData("250 2.6.0 <a1b2c3@geopod-ismtpd-1> [InternalId={0}, Hostname=mail.example.com]", "36", 14)] // mail server ID
+    [InlineData("250 2.6.0 <a1b2c3@geopod-ismtpd-1> [InternalId={0}, Hostname=mail.example.com]", "5893", 14)]
+    [InlineData("299410:\"3d0f28d840e43f27\",299423:\"{0}\",299576:\"e098c0b3d9febc20\",", "4", 16)] // hex hash, no letters
+    [InlineData("g = {0}*t**16 + 146337*t**14", "4", 16)]                                        // polynomial coefficient
+    [InlineData("mpmath.mpf((0, {0}, -54, 53))*mpmath.exp(-l_M_tilde)", "6011", 16)]             // mpmath mantissa
     public void Look_alike_seen_in_a_full_scan_is_still_high(string context, string prefix, int length)
     {
         Assert.Equal(Confidence.High, Rate(context, prefix, length));
@@ -94,6 +103,14 @@ public class LookAlikeTests
     {
         // Four 4-digit IDs in a row with single-digit fields around them: the list rule needs another four-digit group.
         Assert.Equal(Confidence.High, Rate("insert ( 2 {0} 0 f t )", "4", 16, groupWith: ' '));
+    }
+
+    [Fact]
+    public void Charset_table_code_points_are_still_high()
+    {
+        // MySQL's charsets\keybcs2.xml: four hex code points in a row that happen to have no letters. The groups next
+        // to them have letters, so the list rule doesn't apply.
+        Assert.Equal(Confidence.High, Rate(" 2261 00B1 {0} 00F7 2248", "2265", 16, groupWith: ' '));
     }
 
     // "Already rejected": not reported at all, even when the check digit is right.
