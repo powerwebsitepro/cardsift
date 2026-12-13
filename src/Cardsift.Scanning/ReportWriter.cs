@@ -85,6 +85,7 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("owner", details.Owner); // null when it can't be read
     });
 
+    /// <summary>Writes a <c>not_scanned</c> record for a file, or for an entry inside a ZIP or gzip file.</summary>
     /// <remarks>
     /// <c>entries</c> is written when above 0: for <c>unsupported_compression</c>, how many entries of the ZIP weren't
     /// scanned for that reason, <c>entry</c> being the first.
