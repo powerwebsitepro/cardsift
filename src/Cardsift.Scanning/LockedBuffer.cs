@@ -42,9 +42,18 @@ internal sealed class LockedBuffer : IDisposable
     public static LockedBuffer? TryCreate(int size)
     {
         var buffer = new LockedBuffer(size);
-        if (MemoryLock.TryLock(buffer.Segment))
+        try
         {
-            buffer._locked = true;
+            buffer._locked = MemoryLock.TryLock(buffer.Segment);
+        }
+        catch
+        {
+            buffer.Dispose();
+            throw;
+        }
+
+        if (buffer._locked)
+        {
             return buffer;
         }
 

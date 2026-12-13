@@ -39,85 +39,77 @@ internal sealed partial class FileScanner
         }
 
         int capacity = (int)Math.Clamp(sizeHint > 0 ? sizeHint : 2L * n, n, limit);
-        LockedBuffer? copy = CreateLockedBuffer(capacity);
-        if (copy is null)
+        LockedBuffer? first = CreateLockedBuffer(capacity);
+        if (first is null)
         {
             return NotLocked(name, onEvent);
         }
 
-        try
+        using var copy = new GrowingBuffer(first, CreateLockedBuffer);
+        _buffer.AsSpan(0, n).CopyTo(copy.Current.Segment);
+        int length = n;
+        while (true)
         {
-            _buffer.AsSpan(0, n).CopyTo(copy.Segment);
-            int length = n;
-            while (true)
+            ArraySegment<byte> target = copy.Current.Segment;
+            int read;
+            if (length < target.Count)
             {
-                int read;
-                if (length < copy.Segment.Count)
+                read = data.Read(target.Array!, target.Offset + length, target.Count - length);
+                if (read == 0)
                 {
-                    read = data.Read(copy.Segment.Array!, copy.Segment.Offset + length, copy.Segment.Count - length);
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    if (_expanded + read > _budget)
-                    {
-                        return EntryOutcome.TooLarge;
-                    }
-                }
-                else
-                {
-                    // Full: more data means a bigger buffer, up to the limit.
-                    read = data.Read(_storage, _buffer.Offset, _buffer.Count);
-                    if (read == 0)
-                    {
-                        break;
-                    }
-
-                    if (_expanded + read > _budget)
-                    {
-                        return EntryOutcome.TooLarge;
-                    }
-
-                    if ((long)length + read > limit)
-                    {
-                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
-                        return EntryOutcome.Skipped;
-                    }
-
-                    LockedBuffer? bigger = CreateLockedBuffer((int)Math.Min(limit, Math.Max(2L * copy.Segment.Count, (long)length + read)));
-                    if (bigger is null)
-                    {
-                        return NotLocked(name, onEvent);
-                    }
-
-                    copy.Segment.AsSpan(0, length).CopyTo(bigger.Segment);
-                    copy.Dispose(); // cleared
-                    copy = bigger;
-                    _buffer.AsSpan(0, read).CopyTo(copy.Segment.AsSpan(length));
+                    break;
                 }
 
-                _expanded += read;
-                length += read;
-                cancellation.ThrowIfCancellationRequested();
-                pause?.WaitWhilePaused(cancellation);
-            }
-
-            using var memory = new MemoryStream(copy.Segment.Array!, copy.Segment.Offset, length, writable: false);
-            switch (ReadZipEntries(memory, name, 1, onEvent, pause, cancellation))
-            {
-                case ArchiveOutcome.Damaged:
-                    return EntryOutcome.Damaged;
-                case ArchiveOutcome.TooLarge:
+                if (_expanded + read > _budget)
+                {
                     return EntryOutcome.TooLarge;
-                default:
-                    _nestedOpened++;
-                    return EntryOutcome.Skipped; // its entries are counted, not the ZIP itself
+                }
             }
+            else
+            {
+                // Full: more data means a bigger buffer, up to the limit.
+                read = data.Read(_storage, _buffer.Offset, _buffer.Count);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                if (_expanded + read > _budget)
+                {
+                    return EntryOutcome.TooLarge;
+                }
+
+                if ((long)length + read > limit)
+                {
+                    onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
+                    return EntryOutcome.Skipped;
+                }
+
+                if (!copy.TryGrow((int)Math.Min(limit, Math.Max(2L * target.Count, (long)length + read)), length))
+                {
+                    return NotLocked(name, onEvent);
+                }
+
+                _buffer.AsSpan(0, read).CopyTo(copy.Current.Segment.AsSpan(length));
+            }
+
+            _expanded += read;
+            length += read;
+            cancellation.ThrowIfCancellationRequested();
+            pause?.WaitWhilePaused(cancellation);
         }
-        finally
+
+        ArraySegment<byte> zip = copy.Current.Segment;
+        using var memory = new MemoryStream(zip.Array!, zip.Offset, length, writable: false);
+        switch (ReadZipEntries(memory, name, 1, onEvent, pause, cancellation))
         {
-            copy.Dispose();
+            case ArchiveOutcome.Damaged:
+                return EntryOutcome.Damaged;
+            case ArchiveOutcome.TooLarge:
+                return EntryOutcome.TooLarge;
+            default:
+                _nestedOpened++;
+                return EntryOutcome.Skipped; // its entries are counted, not the ZIP itself
         }
     }
 
@@ -135,7 +127,7 @@ internal sealed partial class FileScanner
             return NotLocked(name, onEvent);
         }
 
-        try
+        using (start)
         {
             _buffer.AsSpan(0, n).CopyTo(start.Segment);
             using var joined = new JoinedStream(start.Segment[..n], data);
@@ -148,10 +140,6 @@ internal sealed partial class FileScanner
 
             return outcome;
         }
-        finally
-        {
-            start.Dispose();
-        }
     }
 
     private EntryOutcome NotLocked(string? name, Action<FileEvent> onEvent)
@@ -159,6 +147,32 @@ internal sealed partial class FileScanner
         _nestedNotLocked++;
         onEvent(FileEvent.NotScanned(name, NotScannedReason.Container));
         return EntryOutcome.Skipped;
+    }
+
+    /// <summary>The locked buffer for a ZIP inside, swapped for a bigger one as the ZIP turns out larger.</summary>
+    private sealed class GrowingBuffer(LockedBuffer first, Func<int, LockedBuffer?> create) : IDisposable
+    {
+        public LockedBuffer Current { get; private set; } = first;
+
+        /// <summary>
+        /// Moves the first <paramref name="keep"/> bytes into a new buffer of <paramref name="size"/> bytes and clears
+        /// the old one. False, keeping the old one, when Windows won't lock the new one.
+        /// </summary>
+        public bool TryGrow(int size, int keep)
+        {
+            LockedBuffer? bigger = create(size);
+            if (bigger is null)
+            {
+                return false;
+            }
+
+            Current.Segment.AsSpan(0, keep).CopyTo(bigger.Segment);
+            Current.Dispose();
+            Current = bigger;
+            return true;
+        }
+
+        public void Dispose() => Current.Dispose();
     }
 
     /// <summary>Reads <paramref name="start"/>, then the rest of <paramref name="rest"/>. Read-only, forward only.</summary>
