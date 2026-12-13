@@ -9,7 +9,8 @@ namespace Cardsift.Scanning;
 /// plain file, with the same Deflate decompressor as ZIP files (design.md, section 5). A gzip file made of several
 /// parts joined together is read as one.</para>
 /// <para>What's inside is checked like a ZIP entry: a <c>.tgz</c> holds tar, which is scanned raw; images, video,
-/// audio and fonts are skipped; an archive inside (a ZIP or another gzip) is listed as a container and not opened.</para>
+/// audio and fonts are skipped; a ZIP or gzip file inside is opened, one level deep; other archives inside are listed
+/// as containers.</para>
 /// </remarks>
 internal sealed partial class FileScanner
 {
@@ -17,24 +18,26 @@ internal sealed partial class FileScanner
         CancellationToken cancellation, ref int used)
     {
         used = _buffer.Count; // as for a ZIP: the decompressor can write more than a read reports
-        long budget = Budget(stream.Length);
+        StartArchive(stream.Length);
         stream.Position = 0;
-        long total = 0;
         using var data = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
-        switch (ReadEntry(data, null, budget, ref total, onEvent, pause, cancellation))
+        switch (ReadEntry(data, null, 0, 0, onEvent, pause, cancellation))
         {
             case EntryOutcome.Read:
-                return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true, ArchiveEntries: 1);
+                _entries++;
+                break;
             case EntryOutcome.TooLarge:
                 onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
-                return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true);
-            case EntryOutcome.Damaged when total == 0:
+                break;
+            case EntryOutcome.Damaged when _expanded == 0:
                 return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Damaged); // nothing could be read
             case EntryOutcome.Damaged:
                 onEvent(FileEvent.NotScanned(null, NotScannedReason.Damaged)); // the start was scanned
-                return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true);
+                break;
             default:
-                return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true); // media or an archive inside
+                break; // media, or an archive inside
         }
+
+        return ArchiveResult();
     }
 }
