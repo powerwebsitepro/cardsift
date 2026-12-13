@@ -160,7 +160,7 @@ public static class Scanner
             result.Finished = DateTimeOffset.Now;
             result.PausedTime = pause?.PausedTime ?? TimeSpan.Zero;
             report.WriteSummary(result.Finished, result);
-            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; ZIP files opened {result.ArchivesOpened}, entries scanned {result.ArchiveEntriesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
+            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; archives opened {result.ArchivesOpened}, entries scanned {result.ArchiveEntriesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
         }
         catch (IOException ex)
         {
@@ -223,8 +223,8 @@ public static class Scanner
         {
             if (e.Finding is not { } f)
             {
-                // A ZIP entry (or, with no entry, the rest of a ZIP) that wasn't scanned. Like containers on disk,
-                // archives inside a ZIP are a known gap, counted separately.
+                // A ZIP entry (or, with no entry, the rest of a ZIP or gzip file) that wasn't scanned. Like containers on
+                // disk, archives inside a ZIP or gzip file are a known gap, counted separately.
                 report.WriteNotScanned(path, e.Reason, e.Entry);
                 if (e.Reason == NotScannedReason.Container)
                 {
@@ -308,10 +308,10 @@ public static class Scanner
             });
         }
 
-        if (outcome.IsZip)
+        if (outcome.IsOpenedArchive)
         {
             result.ArchivesOpened++;
-            result.ArchiveEntriesScanned += outcome.ZipEntries;
+            result.ArchiveEntriesScanned += outcome.ArchiveEntries;
         }
 
         result.BytesScanned += outcome.Bytes;

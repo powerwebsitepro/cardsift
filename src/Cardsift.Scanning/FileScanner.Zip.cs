@@ -16,8 +16,9 @@ namespace Cardsift.Scanning;
 internal sealed partial class FileScanner
 {
     /// <summary>
-    /// Reading a ZIP stops once its entries have expanded to this many times the file's size. Deflate can't expand
-    /// data by more than about 1,032 times, so no real ZIP gets there; ZIP bombs whose entries share the same data do.
+    /// Reading a ZIP or gzip file stops once its contents have expanded to this many times the file's size. Deflate
+    /// can't expand data by more than about 1,032 times, so no real file gets there; ZIP bombs whose entries share the
+    /// same data do.
     /// </summary>
     internal const long MaxExpansion = 1100;
 
@@ -31,7 +32,7 @@ internal sealed partial class FileScanner
         // write and then throw (a wrong checksum), so the whole buffer is cleared after a ZIP, not just what was read.
         used = _buffer.Count;
         long size = stream.Length;
-        long budget = size > long.MaxValue / ExpansionLimit ? long.MaxValue : size * ExpansionLimit;
+        long budget = Budget(size);
         stream.Position = 0;
         ZipArchive? archive = null;
         IReadOnlyList<ZipArchiveEntry> list;
@@ -98,25 +99,38 @@ internal sealed partial class FileScanner
                             break;
                         case EntryOutcome.TooLarge:
                             onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
-                            return new FileScanResult(FileOutcome.Scanned, total, IsZip: true, ZipEntries: entries);
+                            return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true, ArchiveEntries: entries);
+                        case EntryOutcome.Damaged:
+                            onEvent(FileEvent.NotScanned(name, NotScannedReason.Damaged));
+                            break;
                         default:
                             break;
                     }
                 }
             }
 
-            return new FileScanResult(FileOutcome.Scanned, total, IsZip: true, ZipEntries: entries);
+            return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true, ArchiveEntries: entries);
         }
     }
+
+    private long Budget(long size) => size > long.MaxValue / ExpansionLimit ? long.MaxValue : size * ExpansionLimit;
 
     private enum EntryOutcome
     {
         Read,
         Skipped,
         TooLarge,
+
+        /// <summary>Corrupt compressed data or a wrong checksum. Findings before that point are already reported.</summary>
+        Damaged,
     }
 
-    private EntryOutcome ReadEntry(Stream data, string name, long budget, ref long total, Action<FileEvent> onEvent,
+    /// <summary>
+    /// Reads one decompressed entry (<paramref name="name"/> is <see langword="null"/> for a gzip file, which holds one),
+    /// checking its first bytes like a file on disk. <paramref name="total"/> counts decompressed bytes against
+    /// <paramref name="budget"/>.
+    /// </summary>
+    private EntryOutcome ReadEntry(Stream data, string? name, long budget, ref long total, Action<FileEvent> onEvent,
         ScanPause? pause, CancellationToken cancellation)
     {
         _session.Reset();
@@ -144,7 +158,7 @@ internal sealed partial class FileScanner
 
                     if (ContainerFormats.IsArchive(start))
                     {
-                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // a ZIP or other archive inside
+                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // an archive inside: not opened
                         return EntryOutcome.Skipped;
                     }
 
@@ -166,10 +180,8 @@ internal sealed partial class FileScanner
         }
         catch (InvalidDataException)
         {
-            // Corrupt compressed data or a wrong checksum. Findings before that point are already reported.
             _findings.Clear();
-            onEvent(FileEvent.NotScanned(name, NotScannedReason.Damaged));
-            return EntryOutcome.Skipped;
+            return EntryOutcome.Damaged;
         }
         finally
         {

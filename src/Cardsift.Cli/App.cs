@@ -144,7 +144,7 @@ internal static class App
         output.WriteLine(string.Format(c, "  Files scanned:    {0:N0} ({1}{2})", r.FilesScanned, FormatBytes(r.BytesScanned), Speed(r)));
         if (r.ArchivesOpened > 0)
         {
-            output.WriteLine(string.Format(c, "  ZIP files:        {0:N0} opened ({1:N0} files inside scanned)", r.ArchivesOpened, r.ArchiveEntriesScanned));
+            output.WriteLine(string.Format(c, "  Archives:         {0:N0} opened ({1:N0} files inside scanned)", r.ArchivesOpened, r.ArchiveEntriesScanned));
         }
 
         output.WriteLine(r.Findings == 0

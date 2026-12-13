@@ -11,7 +11,7 @@ namespace Cardsift.Scanning;
 /// The path inside a ZIP file, as the ZIP stores it (<c>docs/orders.csv</c>); <see langword="null"/> for the file
 /// itself. Not redacted yet.
 /// </param>
-/// <param name="Reason">Why the entry (or, with no entry, the ZIP) wasn't scanned, when <paramref name="Finding"/> is null.</param>
+/// <param name="Reason">Why the entry (or, with no entry, the ZIP or gzip file) wasn't scanned, when <paramref name="Finding"/> is null.</param>
 internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default)
 {
     public static FileEvent NotScanned(string? entry, NotScannedReason reason) => new(null, entry, reason);

@@ -126,7 +126,7 @@ public class ArchiveFormatsTests
     {
         using var t = new TempFolder();
         string zip = t.WriteBytes("a.zip", [.. "PK\u0007\u0008"u8, .. Encoding.ASCII.GetBytes($" {TestCards.Visa} ")]); // spanned
-        string tgz = t.WriteBytes("b.tgz", [0x1F, 0x8B, 0x08, 0, .. Encoding.ASCII.GetBytes($" {TestCards.Amex} ")]);
+        string sevenZip = t.WriteBytes("b.7z", [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, .. Encoding.ASCII.GetBytes($" {TestCards.Amex} ")]); // gzip is opened now
         string text = t.Write("c.txt", $"plain {TestCards.Mastercard}");
         ScanResult r = Run(t);
 
@@ -140,7 +140,7 @@ public class ArchiveFormatsTests
         List<JsonElement> listed = [.. records.Where(e => e.GetProperty("type").GetString() == "not_scanned")];
         Assert.All(listed, e => Assert.Equal("container", e.GetProperty("reason").GetString()));
         Assert.Equal(
-            new[] { zip, tgz }.Order(StringComparer.Ordinal),
+            new[] { zip, sevenZip }.Order(StringComparer.Ordinal),
             listed.Select(e => e.GetProperty("path").GetString()).Order(StringComparer.Ordinal));
         Assert.Equal(2, records[^1].GetProperty("containers").GetInt64());
     }

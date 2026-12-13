@@ -15,11 +15,14 @@ internal enum NotScannedReason
     Redirected,
     /// <summary>A ZIP entry protected by a password.</summary>
     Encrypted,
-    /// <summary>A ZIP file or entry that can't be read as ZIP: cut short, corrupted or not really a ZIP.</summary>
+    /// <summary>
+    /// A ZIP file or entry that can't be read as ZIP (cut short, corrupted or not really a ZIP), or a gzip file with
+    /// corrupt data or a wrong checksum.
+    /// </summary>
     Damaged,
     /// <summary>A ZIP entry compressed with a method .NET can't decompress (LZMA, bzip2, zstd, PPMd, ...).</summary>
     UnsupportedCompression,
-    /// <summary>A ZIP that expands far more than any real archive can (a ZIP bomb); reading stopped there.</summary>
+    /// <summary>A ZIP or gzip file that expands far more than any real archive can (a ZIP bomb); reading stopped there.</summary>
     ArchiveTooLarge,
 }
 

@@ -250,8 +250,8 @@ public class ZipTests
         using var scanner = new FileScanner();
         var events = new List<FileEvent>();
         FileScanResult result = scanner.ScanEvents(path, events.Add, CancellationToken.None);
-        Assert.True(result.IsZip);
-        Assert.Equal(2, result.ZipEntries);
+        Assert.True(result.IsOpenedArchive);
+        Assert.Equal(2, result.ArchiveEntries);
         Assert.Equal(2, events.Count(e => e.Finding is not null));
         Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0);
     }
@@ -369,7 +369,7 @@ public class ZipTests
             }
 
             Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0,
-                $"buffer not cleared after case {i}: {r.Outcome} {r.Reason} zip={r.IsZip} entries={r.ZipEntries} bytes={r.Bytes} first dirty={scanner.Buffer.IndexOfAnyExcept((byte)0)} last dirty={scanner.Buffer.LastIndexOfAnyExcept((byte)0)} length={zip.Length}");
+                $"buffer not cleared after case {i}: {r.Outcome} {r.Reason} zip={r.IsOpenedArchive} entries={r.ArchiveEntries} bytes={r.Bytes} first dirty={scanner.Buffer.IndexOfAnyExcept((byte)0)} last dirty={scanner.Buffer.LastIndexOfAnyExcept((byte)0)} length={zip.Length}");
         }
 
         Assert.True(errors.Count == 0, string.Join("\n", errors.Distinct().Take(20)));
