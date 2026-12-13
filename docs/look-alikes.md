@@ -28,7 +28,7 @@ A number only gets through if two filters let it:
 
 ### Seen in a full scan (December 2026)
 
-Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC; everything else rated high on the owner's PC was the owner's own test data. The last column says how they are rated now.
+Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC, and another of the owner's PC with 0.2.0-beta.1 (which opens ZIP and gzip files, such as compressed browser cache entries); everything else rated high on the owner's PC was the owner's own test data. The last column says how they are rated now.
 
 | Look-alike | Where | Context | Rated now |
 |---|---|---|---|
@@ -39,6 +39,11 @@ Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC; 
 | Random number seeds (15–16 digits) | SciPy source and tests | `np.random.default_rng(<seed>)` | low (seed call) |
 | PostgreSQL object IDs in groups of four | `postgres.bki` (PostgreSQL and Anaconda) | catalog rows such as `insert ( 1234 ... 1234 1234 1234 1234 - - ... )`: four 4-digit IDs in a row with single-digit fields around them, so the list rule doesn't apply | high |
 | Pipe-separated values | Edge cache (a Bing page) | `u="12\|1234\|<16 digits>\|<letters>"`: kept high on purpose, because card numbers in pipe-separated exports look the same | high |
+| Amazon ad and campaign IDs (15 digits starting `300`/`301`, Diners) and tracking IDs (16 digits) | Chrome cache (Amazon product and search pages); 36 numbers in 7 files on the owner's PC | JSON in the page: `"adId":"<15 digits>"`, `"campaignId":"<15 digits>"`, an ASIN and ID pair `B0FJY1M561:<15 digits>`, and tracking URLs `log-action.html?qualifier=…&id=<16 digits>&…&adId=<15 digits>` | high |
+| Mail server message IDs (14 digits, Diners or Maestro) | An email delivery log exported to CSV and opened from Outlook (`Olk\Attachments`) | the server's reply in each row: `250 2.6.0 <…@…> [InternalId=<14 digits>, Hostname=…]` | high |
+| 16-character hex hashes that happen to have no letters (16 digits) | Microsoft Teams cache (a JavaScript file); the same number in 3 cache files | a map of chunk numbers to hashes: `299410:"3d0f28d840e43f27",299423:"<16 digits>",…` | high |
+| Unicode code points in groups of four | MySQL's `charsets\keybcs2.xml` (Anaconda) | a table of 4-digit hex code points: `2261 00B1 <four groups with no letters> 00F7 …`; the groups next to them have letters, so the list rule doesn't apply | high |
+| Large numbers in math library tests (16 digits) | SymPy tests (Anaconda): `polys\tests\test_rings.py`, `physics\biomechanics\tests\test_curve.py` | polynomial coefficients `<digits>*t**16 + …` and mpmath mantissas `mpmath.mpf((0, <16 digits>, -54, 53))` | high |
 
 ## Already rejected
 
