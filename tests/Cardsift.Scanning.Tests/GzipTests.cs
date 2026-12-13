@@ -166,32 +166,6 @@ public class GzipTests
     }
 
     [Fact]
-    public void Archive_inside_a_gzip_is_listed_as_a_container_and_not_opened()
-    {
-        using var zip = new MemoryStream();
-        using (var archive = new ZipArchive(zip, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            using Stream s = archive.CreateEntry("card.txt", CompressionLevel.NoCompression).Open();
-            s.Write(Text($"card {TestCards.GeneratedVisa}")); // stored: the number is readable in the ZIP's bytes
-        }
-
-        using var t = new TempFolder();
-        string zipGz = t.WriteBytes("a.zip.gz", Gzip(zip.ToArray()));
-        string gzGz = t.WriteBytes("b.gz.gz", Gzip(Gzip(Text($"card {TestCards.GeneratedMastercard}"))));
-        ScanResult r = Run(t);
-
-        Assert.Equal(ScanStatus.Complete, r.Status);
-        Assert.Equal(0, r.Findings);
-        Assert.Equal(2, r.Containers);
-        Assert.Equal(2, r.ArchivesOpened);
-        Assert.Equal(0, r.ArchiveEntriesScanned);
-        List<JsonElement> listed = Records(r, "not_scanned");
-        Assert.All(listed, e => Assert.Equal("container", e.GetProperty("reason").GetString()));
-        Assert.All(listed, e => Assert.False(e.TryGetProperty("entry", out _)));
-        Assert.Equal(new[] { zipGz, gzGz }.Order(StringComparer.Ordinal), listed.Select(e => e.GetProperty("path").GetString()).Order(StringComparer.Ordinal));
-    }
-
-    [Fact]
     public void Image_inside_a_gzip_is_skipped()
     {
         byte[] png = [0x89, .. "PNG\r\n\u001A\n"u8, .. Text($" {TestCards.GeneratedVisa} ")];

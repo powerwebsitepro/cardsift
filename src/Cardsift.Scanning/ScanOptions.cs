@@ -121,7 +121,10 @@ public sealed class ScanResult
     /// <summary>Bytes read; for a ZIP or gzip file, the bytes its contents expanded to.</summary>
     public long BytesScanned { get; set; }
 
-    /// <summary>ZIP files (and DOCX, XLSX, JAR, ...) and gzip files that were opened. Also counted in <see cref="FilesScanned"/>.</summary>
+    /// <summary>
+    /// ZIP files (and DOCX, XLSX, JAR, ...) and gzip files that were opened, including those inside another one. Those on
+    /// disk are also counted in <see cref="FilesScanned"/>.
+    /// </summary>
     public long ArchivesOpened { get; set; }
 
     /// <summary>Entries read from ZIP files, and gzip files whose contents were read (one each).</summary>
@@ -173,7 +176,7 @@ public sealed class ScanResult
     public long NotScanned { get; set; }
 
     /// <summary>
-    /// Archives whose files inside are not opened (7z, RAR, ..., and any archive inside a ZIP or gzip file) and PDFs,
+    /// Archives whose files inside are not opened (7z, RAR, ..., and archives two levels down or too large) and PDFs,
     /// whose raw bytes are scanned. A known gap, counted separately. ZIP and gzip files on disk are opened, so they
     /// aren't counted here.
     /// </summary>

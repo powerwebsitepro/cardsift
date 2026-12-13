@@ -310,8 +310,13 @@ public static class Scanner
 
         if (outcome.IsOpenedArchive)
         {
-            result.ArchivesOpened++;
+            result.ArchivesOpened += 1 + outcome.NestedArchives;
             result.ArchiveEntriesScanned += outcome.ArchiveEntries;
+        }
+
+        if (outcome.NestedNotLocked > 0)
+        {
+            log.Write($"{outcome.NestedNotLocked} archive(s) inside {path} not opened: Windows wouldn't lock memory for them (listed as containers).");
         }
 
         result.BytesScanned += outcome.Bytes;
