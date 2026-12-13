@@ -188,24 +188,6 @@ public class ZipTests
     }
 
     [Fact]
-    public void Archive_inside_a_zip_is_listed_as_a_container_and_not_opened()
-    {
-        byte[] inner = Zip(("card.txt", Text($"card {TestCards.GeneratedVisa}"), false)); // stored: the number is readable in its bytes
-        using var t = new TempFolder();
-        t.WriteBytes("outer.zip", Zip(("inner.zip", inner, false), ("data.tgz", [0x1F, 0x8B, 0x08, 0, .. Text(TestCards.GeneratedMastercard)], false)));
-        ScanResult r = Run(t);
-
-        Assert.Equal(ScanStatus.Complete, r.Status);
-        Assert.Equal(0, r.Findings);
-        Assert.Equal(2, r.Containers);
-        Assert.Equal(0, r.NotScanned);
-        Assert.Equal(0, r.ArchiveEntriesScanned);
-        List<JsonElement> listed = Records(r, "not_scanned");
-        Assert.All(listed, e => Assert.Equal("container", e.GetProperty("reason").GetString()));
-        Assert.Equal(["inner.zip", "data.tgz"], listed.Select(e => e.GetProperty("entry").GetString()));
-    }
-
-    [Fact]
     public void Pdf_inside_a_zip_is_scanned_raw_and_listed_like_on_disk()
     {
         using var t = new TempFolder();

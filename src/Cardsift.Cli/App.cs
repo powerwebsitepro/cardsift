@@ -162,7 +162,7 @@ internal static class App
         }
 
         output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
-        output.WriteLine(string.Format(c, "  Containers:       {0:N0} (7z, RAR, PDF, ZIP inside ZIP, ...: files inside not opened)", r.Containers));
+        output.WriteLine(string.Format(c, "  Containers:       {0:N0} (7z, RAR, PDF, ...: files inside not opened)", r.Containers));
         output.WriteLine(string.Format(c, "  Images:           {0:N0} (JPEG, PNG, ...: not scanned)", r.ImagesSkipped));
         output.WriteLine(string.Format(c, "  Videos:           {0:N0} (MP4, MOV, ...: not scanned)", r.VideosSkipped));
         output.WriteLine(string.Format(c, "  Audio:            {0:N0} (MP3, WAV, ...: not scanned)", r.AudioSkipped));
