@@ -85,11 +85,20 @@ internal sealed class ReportWriter : IDisposable
         j.WriteString("owner", details.Owner); // null when it can't be read
     });
 
-    public void WriteNotScanned(string path, NotScannedReason reason, string? entry = null) => Record("not_scanned", j =>
+    /// <summary>Writes a <c>not_scanned</c> record for a file, or for an entry inside a ZIP or gzip file.</summary>
+    /// <remarks>
+    /// <c>entries</c> is written when above 0: for <c>unsupported_compression</c>, how many entries of the ZIP weren't
+    /// scanned for that reason, <c>entry</c> being the first.
+    /// </remarks>
+    public void WriteNotScanned(string path, NotScannedReason reason, string? entry = null, int entries = 0) => Record("not_scanned", j =>
     {
         j.WriteString("path", Redactor.Redact(path));
         WriteEntry(j, entry);
         j.WriteString("reason", reason.ToReportName());
+        if (entries > 0)
+        {
+            j.WriteNumber("entries", entries);
+        }
     });
 
     // The path inside a ZIP file, only for findings and entries inside one. Line and offset then count from the

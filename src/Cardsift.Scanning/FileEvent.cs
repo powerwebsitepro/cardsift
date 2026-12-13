@@ -13,7 +13,11 @@ namespace Cardsift.Scanning;
 /// Not redacted yet.
 /// </param>
 /// <param name="Reason">Why the entry (or, with no entry, the ZIP or gzip file) wasn't scanned, when <paramref name="Finding"/> is null.</param>
-internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default)
+/// <param name="Entries">
+/// For <see cref="NotScannedReason.UnsupportedCompression"/>, listed once per ZIP: how many of its entries weren't
+/// scanned for that reason, <paramref name="Entry"/> being the first. 0 otherwise.
+/// </param>
+internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default, int Entries = 0)
 {
-    public static FileEvent NotScanned(string? entry, NotScannedReason reason) => new(null, entry, reason);
+    public static FileEvent NotScanned(string? entry, NotScannedReason reason, int entries = 0) => new(null, entry, reason, entries);
 }
