@@ -45,20 +45,16 @@ internal sealed class LockedBuffer : IDisposable
         try
         {
             buffer._locked = MemoryLock.TryLock(buffer.Segment);
+            return buffer._locked ? buffer : null;
         }
-        catch
+        finally
         {
-            buffer.Dispose();
-            throw;
+            // Not locked, or locking threw: clear it now, since no caller will get it to dispose.
+            if (!buffer._locked)
+            {
+                buffer.Dispose();
+            }
         }
-
-        if (buffer._locked)
-        {
-            return buffer;
-        }
-
-        buffer.Dispose();
-        return null;
     }
 
     public void Dispose()
