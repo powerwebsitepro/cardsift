@@ -10,20 +10,59 @@ namespace Cardsift.Scanning;
 /// each entry. Nothing is extracted to disk. The decompressor keeps the last 32 KB it produced in its own memory,
 /// which isn't locked or cleared (design.md, section 5).</para>
 /// <para>Entries are checked like files on disk: images, video, audio and fonts are skipped, a PDF is scanned raw and
-/// listed as a container, and an archive inside the ZIP is listed as a container without being opened, because .NET
-/// would copy it into ordinary memory to open it.</para>
+/// listed as a container, and a ZIP or gzip file inside is opened, one level deep (see FileScanner.Nested.cs). Other
+/// archives inside are listed as containers.</para>
 /// </remarks>
 internal sealed partial class FileScanner
 {
     /// <summary>
     /// Reading a ZIP or gzip file stops once its contents have expanded to this many times the file's size. Deflate
     /// can't expand data by more than about 1,032 times, so no real file gets there; ZIP bombs whose entries share the
-    /// same data do.
+    /// same data do. Archives inside count against the same limit.
     /// </summary>
     internal const long MaxExpansion = 1100;
 
+    // Per ZIP or gzip file on disk: the most its contents may expand to, how much they have, and what was read.
+    private long _budget;
+    private long _expanded;
+    private long _entries;
+    private long _nestedOpened;
+    private long _nestedNotLocked;
+
     /// <summary>Test hook: a smaller expansion limit, so a test doesn't need a huge ZIP.</summary>
     internal long ExpansionLimit { get; init; } = MaxExpansion;
+
+    private enum ArchiveOutcome
+    {
+        Read,
+        Damaged,
+        TooLarge,
+    }
+
+    private enum EntryOutcome
+    {
+        Read,
+
+        /// <summary>Not scanned (media, or an archive inside, listed or opened); counted elsewhere if at all.</summary>
+        Skipped,
+        TooLarge,
+
+        /// <summary>Corrupt compressed data or a wrong checksum. Findings before that point are already reported.</summary>
+        Damaged,
+    }
+
+    /// <summary>Starts the counts for a ZIP or gzip file on disk.</summary>
+    private void StartArchive(long size)
+    {
+        _budget = size > long.MaxValue / ExpansionLimit ? long.MaxValue : size * ExpansionLimit;
+        _expanded = 0;
+        _entries = 0;
+        _nestedOpened = 0;
+        _nestedNotLocked = 0;
+    }
+
+    private FileScanResult ArchiveResult() => new(FileOutcome.Scanned, _expanded, IsOpenedArchive: true,
+        ArchiveEntries: _entries, NestedArchives: _nestedOpened, NestedNotLocked: _nestedNotLocked);
 
     private FileScanResult ReadZip(Stream stream, Action<FileEvent> onEvent, ScanPause? pause,
         CancellationToken cancellation, ref int used)
@@ -31,9 +70,28 @@ internal sealed partial class FileScanner
         // The decompressor can write more into the buffer than a read reports (when an entry's stated size is wrong) or
         // write and then throw (a wrong checksum), so the whole buffer is cleared after a ZIP, not just what was read.
         used = _buffer.Count;
-        long size = stream.Length;
-        long budget = Budget(size);
+        StartArchive(stream.Length);
         stream.Position = 0;
+        switch (ReadZipEntries(stream, null, 0, onEvent, pause, cancellation))
+        {
+            case ArchiveOutcome.Damaged:
+                return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Damaged); // like other files not scanned
+            case ArchiveOutcome.TooLarge:
+                onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
+                break;
+        }
+
+        return ArchiveResult();
+    }
+
+    /// <summary>
+    /// Reads every entry of the ZIP in <paramref name="stream"/>. <paramref name="outer"/> is the entry the ZIP itself
+    /// is in, put in front of its entries' names (<c>inner.zip &gt; docs/a.csv</c>); <see langword="null"/> for a ZIP
+    /// on disk or in a gzip file on disk. <paramref name="depth"/> is 0 for a ZIP on disk and 1 for one inside.
+    /// </summary>
+    private ArchiveOutcome ReadZipEntries(Stream stream, string? outer, int depth, Action<FileEvent> onEvent,
+        ScanPause? pause, CancellationToken cancellation)
+    {
         ZipArchive? archive = null;
         IReadOnlyList<ZipArchiveEntry> list;
         try
@@ -44,13 +102,11 @@ internal sealed partial class FileScanner
         catch (InvalidDataException)
         {
             archive?.Dispose();
-            return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Damaged); // like other files not scanned
+            return ArchiveOutcome.Damaged;
         }
 
         using (archive)
         {
-            long total = 0;
-            long entries = 0;
             ushort[]? methods = null;
             bool methodsRead = false;
             int index = -1;
@@ -63,6 +119,11 @@ internal sealed partial class FileScanner
                 if (entry.Length == 0 && (name.EndsWith('/') || name.EndsWith('\\')))
                 {
                     continue; // a folder
+                }
+
+                if (outer is not null)
+                {
+                    name = $"{outer} > {name}";
                 }
 
                 if (entry.IsEncrypted)
@@ -92,14 +153,13 @@ internal sealed partial class FileScanner
 
                 using (data)
                 {
-                    switch (ReadEntry(data, name, budget, ref total, onEvent, pause, cancellation))
+                    switch (ReadEntry(data, name, depth, entry.Length, onEvent, pause, cancellation))
                     {
                         case EntryOutcome.Read:
-                            entries++;
+                            _entries++;
                             break;
                         case EntryOutcome.TooLarge:
-                            onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
-                            return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true, ArchiveEntries: entries);
+                            return ArchiveOutcome.TooLarge;
                         case EntryOutcome.Damaged:
                             onEvent(FileEvent.NotScanned(name, NotScannedReason.Damaged));
                             break;
@@ -109,28 +169,17 @@ internal sealed partial class FileScanner
                 }
             }
 
-            return new FileScanResult(FileOutcome.Scanned, total, IsOpenedArchive: true, ArchiveEntries: entries);
+            return ArchiveOutcome.Read;
         }
     }
 
-    private long Budget(long size) => size > long.MaxValue / ExpansionLimit ? long.MaxValue : size * ExpansionLimit;
-
-    private enum EntryOutcome
-    {
-        Read,
-        Skipped,
-        TooLarge,
-
-        /// <summary>Corrupt compressed data or a wrong checksum. Findings before that point are already reported.</summary>
-        Damaged,
-    }
-
     /// <summary>
-    /// Reads one decompressed entry (<paramref name="name"/> is <see langword="null"/> for a gzip file, which holds one),
-    /// checking its first bytes like a file on disk. <paramref name="total"/> counts decompressed bytes against
-    /// <paramref name="budget"/>.
+    /// Reads one decompressed entry (<paramref name="name"/> is <see langword="null"/> for a gzip file on disk, which
+    /// holds one), checking its first bytes like a file on disk. Decompressed bytes count against the archive's
+    /// expansion limit. <paramref name="sizeHint"/> is the size the ZIP states for the entry (0 when unknown); it's
+    /// only used to size the buffer for a ZIP inside.
     /// </summary>
-    private EntryOutcome ReadEntry(Stream data, string? name, long budget, ref long total, Action<FileEvent> onEvent,
+    private EntryOutcome ReadEntry(Stream data, string? name, int depth, long sizeHint, Action<FileEvent> onEvent,
         ScanPause? pause, CancellationToken cancellation)
     {
         _session.Reset();
@@ -141,12 +190,12 @@ internal sealed partial class FileScanner
             int n;
             while ((n = data.Read(_storage, _buffer.Offset, _buffer.Count)) > 0)
             {
-                if (total + n > budget)
+                if (_expanded + n > _budget)
                 {
                     return EntryOutcome.TooLarge;
                 }
 
-                total += n;
+                _expanded += n;
                 if (first)
                 {
                     first = false;
@@ -158,7 +207,17 @@ internal sealed partial class FileScanner
 
                     if (ContainerFormats.IsArchive(start))
                     {
-                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // an archive inside: not opened
+                        if (depth == 0 && ContainerFormats.IsZip(start))
+                        {
+                            return ReadInnerZip(data, n, name, sizeHint, onEvent, pause, cancellation);
+                        }
+
+                        if (depth == 0 && ContainerFormats.IsGzip(start))
+                        {
+                            return ReadInnerGzip(data, n, name, onEvent, pause, cancellation);
+                        }
+
+                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // not opened: see ContainerFormats
                         return EntryOutcome.Skipped;
                     }
 

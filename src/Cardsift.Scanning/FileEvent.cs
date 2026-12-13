@@ -8,8 +8,9 @@ namespace Cardsift.Scanning;
 /// </summary>
 /// <param name="Finding">The finding; <see langword="null"/> for a part that wasn't scanned.</param>
 /// <param name="Entry">
-/// The path inside a ZIP file, as the ZIP stores it (<c>docs/orders.csv</c>); <see langword="null"/> for the file
-/// itself. Not redacted yet.
+/// The path inside a ZIP file, as the ZIP stores it (<c>docs/orders.csv</c>), with the ZIP or gzip file it's in in front
+/// when that is itself inside a ZIP (<c>inner.zip &gt; docs/orders.csv</c>); <see langword="null"/> for the file itself.
+/// Not redacted yet.
 /// </param>
 /// <param name="Reason">Why the entry (or, with no entry, the ZIP or gzip file) wasn't scanned, when <paramref name="Finding"/> is null.</param>
 internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default)
