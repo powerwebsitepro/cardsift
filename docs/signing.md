@@ -2,7 +2,7 @@
 
 `cardsift.exe` is signed through [SignPath Foundation](https://signpath.org), which gives open-source projects a free code signing certificate and signs on [SignPath.io](https://about.signpath.io). A signed exe shows a verified publisher and, once enough people have run it, stops the Windows SmartScreen warning.
 
-Status: **set up in the release workflow, waiting for SignPath Foundation to accept the project.** Until the steps below are done, releases are published unsigned, as before.
+Status: **set up in the release workflow, but off.** SignPath Foundation turned down the first application (December 2026). The reason wasn't the code: the program is for projects that already have public trust and visibility (stars, forks, contributors, articles or discussions elsewhere), and cardsift was too new. They invited a new application once the project is better known; a paid SignPath subscription would also work with this workflow. Until the steps below are done, releases are published unsigned, as before.
 
 ## How it works
 
@@ -18,7 +18,7 @@ The `sign` job runs only for a tag push, and only when the repository variable `
 
 ## One-time setup
 
-1. **Apply** at [signpath.org/apply](https://signpath.org/apply). cardsift meets the [conditions](https://signpath.org/terms): OSI-approved license (Apache-2.0), no proprietary code, actively maintained, already released in the form to be signed (unsigned v0.1.0), and it documents what it does in the README. When asked, describe it as a tool that finds stored payment card numbers on your own PC (PCI DSS data discovery), not a tool that looks for exploitable vulnerabilities, which the conditions exclude.
+1. **Apply** at [signpath.org/apply](https://signpath.org/apply). cardsift meets the [conditions](https://signpath.org/terms): OSI-approved license (Apache-2.0), no proprietary code, actively maintained, already released in the form to be signed (unsigned v0.1.0), and it documents what it does in the README. They also look for public visibility (see Status above), so apply once cardsift has it. When asked, describe it as a tool that finds stored payment card numbers on your own PC (PCI DSS data discovery), not a tool that looks for exploitable vulnerabilities, which the conditions exclude.
 2. **Turn on two-factor authentication** for SignPath and GitHub. SignPath requires it for every team member.
 3. **In SignPath**, once accepted:
    - Project slug: `cardsift`.
