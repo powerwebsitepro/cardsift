@@ -107,13 +107,13 @@ Or compare the checksum with `SHA256SUMS.txt`:
 (Get-FileHash cardsift.exe -Algorithm SHA256).Hash
 ```
 
-cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time you run it. Signing is being set up; see [Code signing policy](#code-signing-policy).
+cardsift isn't code-signed yet, so Windows SmartScreen may warn the first time you run it. See [Code signing policy](#code-signing-policy).
 
 ## Code signing policy
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-Status: waiting for SignPath Foundation to accept the project. Until then, releases are unsigned. Once signing is on, every release is signed and published only after an approver approves it.
+Status: signing is off for now, so releases are unsigned. SignPath Foundation turned down the first application (December 2026) because the project is new and not yet widely known. cardsift will apply again once it is better known. Once signing is on, every release is signed and published only after an approver approves it.
 
 - Committers and reviewers: [repository owner](https://github.com/powerwebsitepro). Changes from anyone else are reviewed before they are merged.
 - Approvers: [repository owner](https://github.com/powerwebsitepro).
