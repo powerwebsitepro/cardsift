@@ -93,6 +93,15 @@ public class LookAlikeTests
     [InlineData("299410:\"3d0f28d840e43f27\",299423:\"{0}\",299576:\"e098c0b3d9febc20\",", "4", 16)] // hex hash, no letters
     [InlineData("g = {0}*t**16 + 146337*t**14", "4", 16)]                                        // polynomial coefficient
     [InlineData("mpmath.mpf((0, {0}, -54, 53))*mpmath.exp(-l_M_tilde)", "6011", 16)]             // mpmath mantissa
+    [InlineData("ddadd7541 add '{0}' 0.5           -> '1' Inexact Rounded", "65", 16)]           // Python decimal tests
+    [InlineData("dddiv4041 divide  {0}   1  ->  1.000000000002632  Inexact Rounded", "5235", 16)]
+    [InlineData("decd409 apply   0                       -> #{0}", "2238", 16)]                  // decimal64 encoding in hex
+    [InlineData("InsecurePrivateNetworkSubresourceRequest:{{chromeStatusFeature:{0},milestone:92}}", "5436", 16)] // Chrome Status ID
+    [InlineData("{{link:\"https://chromestatus.com/feature/{0}\",linkTitle:x}}", "5130", 16)]
+    [InlineData("# Panasonic BB-HCM381 Model {0} Firmware(Boot) 1.32", "622", 16)]               // nmap-os-db model number
+    [InlineData("mysql> select format_time({0});", "34", 15)]                                    // MySQL sys schema example
+    [InlineData("    [\"Mir\", \"{0}\"],", "2200", 16)]                                          // zod's card validator tests
+    [InlineData("    [\"Troy\", \"{0}\"],", "9792", 16)]
     public void Look_alike_seen_in_a_full_scan_is_still_high(string context, string prefix, int length)
     {
         Assert.Equal(Confidence.High, Rate(context, prefix, length));

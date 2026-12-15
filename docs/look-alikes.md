@@ -28,7 +28,7 @@ A number only gets through if two filters let it:
 
 ### Seen in a full scan (December 2026)
 
-Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC, and another of the owner's PC with 0.2.0-beta.1 (which opens ZIP and gzip files, such as compressed browser cache entries); everything else rated high on the owner's PC was the owner's own test data. The last column says how they are rated now.
+Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC, another of the owner's PC with 0.2.0-beta.1 (which opens ZIP and gzip files, such as compressed browser cache entries), and a second beta tester's PC with 0.1.0 (the last six rows, checked against the public copies of those files); everything else rated high on the owner's PC was the owner's own test data. The last column says how they are rated now.
 
 | Look-alike | Where | Context | Rated now |
 |---|---|---|---|
@@ -44,6 +44,12 @@ Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC, 
 | 16-character hex hashes that happen to have no letters (16 digits) | Microsoft Teams cache (a JavaScript file); the same number in 3 cache files | a map of chunk numbers to hashes: `299410:"3d0f28d840e43f27",299423:"<16 digits>",…` | high |
 | Unicode code points in groups of four | MySQL's `charsets\keybcs2.xml` (Anaconda) | a table of 4-digit hex code points: `2261 00B1 <four groups with no letters> 00F7 …`; the groups next to them have letters, so the list rule doesn't apply | high |
 | Large numbers in math library tests (16 digits) | SymPy tests (Anaconda): `polys\tests\test_rings.py`, `physics\biomechanics\tests\test_curve.py` | polynomial coefficients `<digits>*t**16 + …` and mpmath mantissas `mpmath.mpf((0, <16 digits>, -54, 53))` | high |
+| Operands and results in Python's decimal tests (16 digits) | CPython's decimal test data (`add`, `ddAdd`, `fma`, `ddFMA`, `ddDivide` and `ddShift.decTest`); 28 findings in 6 files | test lines such as `ddadd7540 add '<16 digits>' 0.499999999 -> '<16 digits>' Inexact Rounded` and `dddiv4041 divide <16 digits> <16 digits> -> 1.000000000002632` | high |
+| Decimal64 encodings in hex that happen to have no letters (16 digits, `2238…`) | the same test data (`ddEncode` and `ddCanonical.decTest`); 9 findings | the encoded value after `#`: `decd409 apply 0 -> #2238000000000000` | high |
+| Chrome Status feature IDs (16 digits) | the `chrome-devtools-mcp` npm package's bundled JavaScript | `{chromeStatusFeature:<16 digits>,milestone:92}` and links `https://chromestatus.com/feature/<16 digits>` | high |
+| A webcam model number (16 digits, UnionPay `62`) | Nmap's `nmap-os-db` | a comment naming the device: `# Panasonic BB-HCM381 Model <16 digits> Firmware(Boot) 1.32 …` | high |
+| An example argument (15 digits, Amex `34`) | MySQL's `sys` schema, `format_time.sql` | the usage example in a comment: `mysql> select format_time(<15 digits>);` | high |
+| Made-up numbers for brands not in the published test lists (Mir `2200…`, Discover `6450…`, Troy `9792…`) | zod's tests (`credit-card.test.ts`) | a table of brand and number: `["Mir", "<16 digits>"],` | high |
 
 ## Already rejected
 
