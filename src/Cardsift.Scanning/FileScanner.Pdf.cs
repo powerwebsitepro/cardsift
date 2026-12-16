@@ -93,14 +93,9 @@ internal sealed partial class FileScanner
             _pdfUnsupported.Clear();
             _pdfDamagedFirst = _pdfUnsupportedFirst = _pdfContainerListed = null;
 
-            var arenas = new LockedArena[PdfTextExtractor.MaxFormDepth + 1];
             try
             {
-                for (int i = 0; i < arenas.Length; i++)
-                {
-                    arenas[i] = new LockedArena(PdfContentLimit, CreateLockedBuffer);
-                }
-
+                using var arenas = new PdfArenas(PdfTextExtractor.MaxFormDepth + 1, PdfContentLimit, CreateLockedBuffer);
                 ReadPdfParts(file, arenas, onEvent, pause, cancellation);
             }
             catch (PdfTooLargeException)
@@ -109,11 +104,6 @@ internal sealed partial class FileScanner
             }
             finally
             {
-                foreach (LockedArena? a in arenas)
-                {
-                    a?.Dispose();
-                }
-
                 _pdfEntry = null;
             }
 
@@ -123,7 +113,7 @@ internal sealed partial class FileScanner
         }
     }
 
-    private void ReadPdfParts(ArraySegment<byte> file, LockedArena[] arenas, Action<FileEvent> onEvent, ScanPause? pause,
+    private void ReadPdfParts(ArraySegment<byte> file, PdfArenas arenas, Action<FileEvent> onEvent, ScanPause? pause,
         CancellationToken cancellation)
     {
         PdfDocument doc;
@@ -160,15 +150,7 @@ internal sealed partial class FileScanner
         }
 
         // Pass 1: the file raw, without what the other passes read.
-        var blanks = new List<(int Start, int Length)>();
-        foreach (PdfStream s in doc.Streams)
-        {
-            if (blanked.Contains(s))
-            {
-                blanks.Add((s.Start, s.Length));
-            }
-        }
-
+        List<(int Start, int Length)> blanks = [.. doc.Streams.Where(blanked.Contains).Select(s => (s.Start, s.Length))];
         ScanPdfRaw(file, blanks, onEvent, pause, cancellation);
 
         // Pass 2: the text of each page.
@@ -321,26 +303,18 @@ internal sealed partial class FileScanner
     /// </summary>
     private static HashSet<PdfStream> StreamsReadDecoded(PdfDocument doc, List<PdfPage> pages)
     {
-        var blanked = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
-        foreach (PdfStream s in doc.Streams)
+        bool Decoded(PdfStream s) => doc.FilterOf(s.Dict) switch
         {
-            PdfFilter filter = doc.FilterOf(s.Dict);
-            if (filter == PdfFilter.Flate || (filter == PdfFilter.None && doc.NameOf(s.Dict["Subtype"]) == "Form"))
-            {
-                blanked.Add(s);
-            }
-        }
+            PdfFilter.Flate => true,
+            PdfFilter.None => doc.NameOf(s.Dict["Subtype"]) == "Form",
+            _ => false,
+        };
 
+        var blanked = new HashSet<PdfStream>(doc.Streams.Where(Decoded), ReferenceEqualityComparer.Instance);
         foreach (PdfPage page in pages)
         {
             blanked.UnionWith(page.Contents);
-            foreach (PdfStream s in Appearances(doc, page))
-            {
-                if (doc.FilterOf(s.Dict) != PdfFilter.Other)
-                {
-                    blanked.Add(s);
-                }
-            }
+            blanked.UnionWith(Appearances(doc, page).Where(s => doc.FilterOf(s.Dict) != PdfFilter.Other));
         }
 
         return blanked;
@@ -700,6 +674,31 @@ internal sealed partial class FileScanner
         byte[] b = new byte[64 << 10];
         b.AsSpan().Fill((byte)' ');
         return b;
+    }
+
+    /// <summary>One locked buffer for decoded content at each form depth, all cleared and freed together.</summary>
+    private sealed class PdfArenas : IDisposable
+    {
+        private readonly LockedArena[] _arenas;
+
+        public PdfArenas(int count, int limit, Func<int, LockedBuffer?> create)
+        {
+            _arenas = new LockedArena[count];
+            for (int i = 0; i < count; i++)
+            {
+                _arenas[i] = new LockedArena(limit, create); // takes no memory until used
+            }
+        }
+
+        public LockedArena this[int depth] => _arenas[depth];
+
+        public void Dispose()
+        {
+            foreach (LockedArena a in _arenas)
+            {
+                a.Dispose();
+            }
+        }
     }
 
     /// <summary>The PDF's streams expand past the expansion limit: a ZIP bomb in PDF form. Reading stops.</summary>

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Cardsift.Scanning;
 
 /// <summary>A PDF object (ISO 32000-1, section 7.3). Strings keep no data: the structure cardsift reads never needs it.</summary>
@@ -271,14 +273,11 @@ internal sealed class PdfDocument
             }
 
             p = lex.Position;
-            if (value is PdfDict dict)
+            if (value is PdfDict dict && lex.Next() == PdfTokenKind.Keyword && lex.Token.SequenceEqual("stream"u8))
             {
-                if (lex.Next() == PdfTokenKind.Keyword && lex.Token.SequenceEqual("stream"u8))
-                {
-                    PdfStream stream = doc.ReadStream(file, dict, lex.Position, number, start, out p);
-                    doc.Streams.Add(stream);
-                    value = stream;
-                }
+                PdfStream stream = doc.ReadStream(file, dict, lex.Position, number, start, out p);
+                doc.Streams.Add(stream);
+                value = stream;
             }
 
             doc.Set(number, value, start);
@@ -301,55 +300,45 @@ internal sealed class PdfDocument
             return false;
         }
 
-        while (j >= 0 && PdfLexer.IsWhite(file[j]))
-        {
-            j--;
-        }
-
-        int digits = 0;
-        while (j >= 0 && file[j] is >= (byte)'0' and <= (byte)'9' && digits < 6)
-        {
-            j--;
-            digits++;
-        }
-
+        j = SkipDigitsBack(file, SkipWhiteBack(file, j), 6, out int digits); // the generation
         if (digits == 0 || j < 0 || !PdfLexer.IsWhite(file[j]))
         {
             return false;
         }
 
-        while (j >= 0 && PdfLexer.IsWhite(file[j]))
-        {
-            j--;
-        }
-
-        int end = j + 1;
-        digits = 0;
-        while (j >= 0 && file[j] is >= (byte)'0' and <= (byte)'9' && digits < 10)
-        {
-            j--;
-            digits++;
-        }
-
+        int end = SkipWhiteBack(file, j) + 1;
+        j = SkipDigitsBack(file, end - 1, 10, out digits); // the object number
         if (digits == 0 || (j >= 0 && PdfLexer.IsRegular(file[j])))
         {
             return false;
         }
 
-        long n = 0;
-        foreach (byte b in file[(j + 1)..end])
-        {
-            n = n * 10 + (b - '0');
-        }
-
-        if (n > int.MaxValue)
-        {
-            return false;
-        }
-
-        number = (int)n;
         start = j + 1;
-        return true;
+        return int.TryParse(file[start..end], NumberStyles.None, CultureInfo.InvariantCulture, out number);
+    }
+
+    /// <summary>The last position at or before <paramref name="j"/> that isn't white space; -1 if none.</summary>
+    private static int SkipWhiteBack(ReadOnlySpan<byte> file, int j)
+    {
+        while (j >= 0 && PdfLexer.IsWhite(file[j]))
+        {
+            j--;
+        }
+
+        return j;
+    }
+
+    /// <summary>Moves back over up to <paramref name="max"/> digits ending at <paramref name="j"/>.</summary>
+    private static int SkipDigitsBack(ReadOnlySpan<byte> file, int j, int max, out int digits)
+    {
+        digits = 0;
+        while (j >= 0 && file[j] is >= (byte)'0' and <= (byte)'9' && digits < max)
+        {
+            j--;
+            digits++;
+        }
+
+        return j;
     }
 
     /// <summary>
@@ -619,13 +608,9 @@ internal sealed class PdfDocument
 
         if (pages.Count == 0)
         {
-            foreach (var o in _objects.Values.OrderBy(o => o.Position))
-            {
-                if (o.Value is PdfDict d && NameOf(d["Type"]) == "Page" && pages.Count < MaxPages)
-                {
-                    pages.Add(new PdfPage(d, Dict(d["Resources"]), ContentsOf(d)));
-                }
-            }
+            IEnumerable<PdfDict> found = _objects.Values.OrderBy(o => o.Position).Select(o => o.Value).OfType<PdfDict>()
+                .Where(d => NameOf(d["Type"]) == "Page").Take(MaxPages);
+            pages.AddRange(found.Select(d => new PdfPage(d, Dict(d["Resources"]), ContentsOf(d))));
         }
 
         return pages;
@@ -661,14 +646,7 @@ internal sealed class PdfDocument
                 list.Add(s);
                 break;
             case PdfArray a:
-                foreach (PdfValue v in a.Items)
-                {
-                    if (Resolve(v) is PdfStream part)
-                    {
-                        list.Add(part);
-                    }
-                }
-
+                list.AddRange(a.Items.Select(Resolve).OfType<PdfStream>());
                 break;
         }
 
