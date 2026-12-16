@@ -3,13 +3,12 @@ namespace Cardsift.Scanning;
 /// <summary>
 /// Recognizes compressed archives and other containers by their first bytes. ZIP files (and the formats built on
 /// it: DOCX, XLSX, JAR, ...) are opened and their entries scanned, and gzip files are decompressed and scanned
-/// (see <see cref="FileScanner"/>). Files inside other archives are not opened, so those are listed in the report as
-/// not scanned (<c>container</c>).
+/// (see <see cref="FileScanner"/>), and so are PDFs. Files inside other archives are not opened, so those are listed
+/// in the report as not scanned (<c>container</c>).
 /// </summary>
 /// <remarks>
 /// Other archives (7z, RAR, bzip2, xz, zstd, CAB, spanned ZIP) are skipped after the first read: their
-/// compressed bytes hold no readable card numbers, only false positives. PDF is still scanned raw,
-/// because some PDFs store their text uncompressed. tar is not an archive here: it stores files byte for byte,
+/// compressed bytes hold no readable card numbers, only false positives. tar is not an archive here: it stores files byte for byte,
 /// so scanning it raw finds card numbers in the files inside.
 /// </remarks>
 internal static class ContainerFormats
@@ -57,7 +56,10 @@ internal static class ContainerFormats
     /// <summary>True for a gzip file (<c>.gz</c>, <c>.tgz</c>), which cardsift decompresses and scans.</summary>
     public static bool IsGzip(ReadOnlySpan<byte> start) => start.StartsWith(GzipSignature);
 
-    /// <summary>True for PDF, which is scanned raw but listed as a container (its streams are usually compressed).</summary>
+    /// <summary>
+    /// True for PDF, whose pages cardsift reads (see FileScanner.Pdf.cs). A PDF inside an archive, or too large, is
+    /// scanned raw and listed as a container.
+    /// </summary>
     public static bool IsPdf(ReadOnlySpan<byte> start) => start.StartsWith("%PDF-"u8);
 
     /// <summary>True for any format whose contents aren't opened: an archive or a PDF.</summary>

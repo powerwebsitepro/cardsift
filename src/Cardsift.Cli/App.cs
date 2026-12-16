@@ -147,6 +147,12 @@ internal static class App
             output.WriteLine(string.Format(c, "  Archives:         {0:N0} opened ({1:N0} files inside scanned)", r.ArchivesOpened, r.ArchiveEntriesScanned));
         }
 
+        if (r.PdfsOpened > 0)
+        {
+            output.WriteLine(string.Format(c, "  PDFs:             {0:N0} opened ({1:N0} {2} scanned)", r.PdfsOpened, r.PdfPagesScanned,
+                r.PdfPagesScanned == 1 ? "page" : "pages"));
+        }
+
         output.WriteLine(r.Findings == 0
             ? "  Card data found:  0"
             : string.Format(c, "  Card data found:  {0:N0} in {1:N0} {2} ({3})", r.Findings, r.FilesWithFindings,
@@ -162,7 +168,7 @@ internal static class App
         }
 
         output.WriteLine(string.Format(c, "  Skipped:          {0:N0} (locked, access denied, ...: listed in the report)", r.NotScanned));
-        output.WriteLine(string.Format(c, "  Containers:       {0:N0} (7z, RAR, PDF, ...: files inside not opened)", r.Containers));
+        output.WriteLine(string.Format(c, "  Containers:       {0:N0} (7z, RAR, ...: files inside not opened)", r.Containers));
         output.WriteLine(string.Format(c, "  Images:           {0:N0} (JPEG, PNG, ...: not scanned)", r.ImagesSkipped));
         output.WriteLine(string.Format(c, "  Videos:           {0:N0} (MP4, MOV, ...: not scanned)", r.VideosSkipped));
         output.WriteLine(string.Format(c, "  Audio:            {0:N0} (MP3, WAV, ...: not scanned)", r.AudioSkipped));

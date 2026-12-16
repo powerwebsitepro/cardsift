@@ -1,0 +1,658 @@
+using System.Globalization;
+
+namespace Cardsift.Scanning;
+
+/// <summary>A PDF object (ISO 32000-1, section 7.3). Strings keep no data: the structure cardsift reads never needs it.</summary>
+internal abstract class PdfValue
+{
+}
+
+internal sealed class PdfNumber(double value) : PdfValue
+{
+    public double Value { get; } = value;
+}
+
+internal sealed class PdfName(string value) : PdfValue
+{
+    public string Value { get; } = value;
+}
+
+/// <summary>A string in the file structure. Its text isn't kept: it could be card data, and nothing here needs it.</summary>
+internal sealed class PdfString : PdfValue
+{
+    public static readonly PdfString Instance = new();
+}
+
+internal sealed class PdfKeyword(string value) : PdfValue
+{
+    public static readonly PdfKeyword Null = new("null");
+
+    public string Value { get; } = value;
+}
+
+internal sealed class PdfRef(int number) : PdfValue
+{
+    public int Number { get; } = number;
+}
+
+internal sealed class PdfArray : PdfValue
+{
+    public List<PdfValue> Items { get; } = [];
+}
+
+internal sealed class PdfDict : PdfValue
+{
+    public Dictionary<string, PdfValue> Items { get; } = new(StringComparer.Ordinal);
+
+    public PdfValue? this[string key] => Items.GetValueOrDefault(key);
+}
+
+/// <summary>A stream object: its dictionary, and where its (still encoded) data is in the file.</summary>
+internal sealed class PdfStream(PdfDict dict, int start, int length, int objectNumber, int position) : PdfValue
+{
+    public PdfDict Dict { get; } = dict;
+
+    public int Start { get; } = start;
+
+    public int Length { get; } = length;
+
+    public int ObjectNumber { get; } = objectNumber;
+
+    /// <summary>Where the object starts in the file (its <c>N G obj</c> line).</summary>
+    public int Position { get; } = position;
+}
+
+internal enum PdfFilter
+{
+    None,
+    Flate,
+
+    /// <summary>Another filter (LZW, ASCII85, DCT, ...) or a chain of filters, which cardsift doesn't decode.</summary>
+    Other,
+}
+
+internal static class PdfParser
+{
+    /// <summary>How deep arrays and dictionaries may nest: a crafted file must not overflow the stack.</summary>
+    public const int MaxDepth = 32;
+
+    /// <summary>Reads the next value; <see langword="null"/> at the end of the input.</summary>
+    public static PdfValue? Parse(ref PdfLexer lex) => FromToken(ref lex, lex.Next(), 0);
+
+    private static PdfValue? FromToken(ref PdfLexer lex, PdfTokenKind kind, int depth)
+    {
+        switch (kind)
+        {
+            case PdfTokenKind.Integer:
+            {
+                long n = lex.Integer;
+                if (n >= 0 && n <= int.MaxValue)
+                {
+                    PdfLexer save = lex;
+                    if (lex.Next() == PdfTokenKind.Integer && lex.Integer is >= 0 and <= 65535 && lex.Next() == PdfTokenKind.Keyword && lex.Token.SequenceEqual("R"u8))
+                    {
+                        return new PdfRef((int)n);
+                    }
+
+                    lex = save;
+                }
+
+                return new PdfNumber(n);
+            }
+
+            case PdfTokenKind.Real:
+                return new PdfNumber(lex.Number);
+            case PdfTokenKind.Name:
+                return new PdfName(PdfLexer.NameString(lex.Token));
+            case PdfTokenKind.String or PdfTokenKind.HexString:
+                return PdfString.Instance;
+            case PdfTokenKind.ArrayStart:
+            {
+                if (depth >= MaxDepth)
+                {
+                    throw new InvalidDataException("PDF arrays nested too deep.");
+                }
+
+                var array = new PdfArray();
+                while (true)
+                {
+                    PdfTokenKind k = lex.Next();
+                    if (k is PdfTokenKind.End or PdfTokenKind.ArrayEnd)
+                    {
+                        return array;
+                    }
+
+                    if (k == PdfTokenKind.DictEnd)
+                    {
+                        continue; // stray
+                    }
+
+                    if (EndsObject(ref lex))
+                    {
+                        return array; // a damaged array that isn't closed
+                    }
+
+                    if (FromToken(ref lex, k, depth + 1) is { } v)
+                    {
+                        array.Items.Add(v);
+                    }
+                }
+            }
+
+            case PdfTokenKind.DictStart:
+            {
+                if (depth >= MaxDepth)
+                {
+                    throw new InvalidDataException("PDF dictionaries nested too deep.");
+                }
+
+                var dict = new PdfDict();
+                while (true)
+                {
+                    PdfTokenKind k = lex.Next();
+                    if (k is PdfTokenKind.End or PdfTokenKind.DictEnd)
+                    {
+                        return dict;
+                    }
+
+                    if (k != PdfTokenKind.Name)
+                    {
+                        if (EndsObject(ref lex))
+                        {
+                            return dict; // a damaged dictionary that isn't closed
+                        }
+
+                        continue; // not a key: skip it
+                    }
+
+                    string key = PdfLexer.NameString(lex.Token);
+                    k = lex.Next();
+                    if (k is PdfTokenKind.End or PdfTokenKind.DictEnd)
+                    {
+                        return dict;
+                    }
+
+                    PdfValue? v = FromToken(ref lex, k, depth + 1);
+                    if (v is null || v == PdfKeyword.Null)
+                    {
+                        dict.Items.Remove(key); // a null value means the key isn't there
+                    }
+                    else
+                    {
+                        dict.Items[key] = v;
+                    }
+                }
+            }
+
+            case PdfTokenKind.Keyword:
+                return lex.Token.SequenceEqual("null"u8) ? PdfKeyword.Null : new PdfKeyword(System.Text.Encoding.Latin1.GetString(lex.Token));
+            default:
+                return null;
+        }
+    }
+
+    /// <summary>
+    /// True for a keyword that can't be inside an object (<c>endobj</c>, <c>stream</c>, <c>obj</c>, ...); the lexer is
+    /// moved back to it, so the object's reader sees it next.
+    /// </summary>
+    private static bool EndsObject(ref PdfLexer lex)
+    {
+        if (lex.Kind == PdfTokenKind.Keyword && (lex.Token.SequenceEqual("endobj"u8) || lex.Token.SequenceEqual("stream"u8)
+            || lex.Token.SequenceEqual("endstream"u8) || lex.Token.SequenceEqual("obj"u8) || lex.Token.SequenceEqual("trailer"u8)
+            || lex.Token.SequenceEqual("xref"u8)))
+        {
+            lex.Position = lex.Start;
+            return true;
+        }
+
+        return false;
+    }
+}
+
+/// <summary>
+/// The objects of a PDF file held in memory, found by reading the file from start to end rather than through its
+/// cross-reference table, so damaged files and files with several updates can still be read. Where an object is defined
+/// more than once, the definition later in the file wins, as it does after an incremental update.
+/// </summary>
+internal sealed class PdfDocument
+{
+    private const int MaxPages = 100_000;
+
+    private readonly Dictionary<int, (PdfValue Value, long Position)> _objects = [];
+    private readonly List<PdfDict> _trailers = [];
+
+    /// <summary>Every stream object in the file, in file order, including those an update replaced.</summary>
+    public List<PdfStream> Streams { get; } = [];
+
+    /// <summary>
+    /// True when the file is encrypted: its strings and streams can't be read without decrypting them first
+    /// (section 7.6).
+    /// </summary>
+    public bool Encrypted { get; private set; }
+
+    public static PdfDocument Load(ReadOnlySpan<byte> file, CancellationToken cancellation)
+    {
+        var doc = new PdfDocument();
+        int p = 0;
+        int found = 0;
+        while (p < file.Length)
+        {
+            int i = file[p..].IndexOf("obj"u8);
+            if (i < 0)
+            {
+                break;
+            }
+
+            i += p;
+            int after = i + 3;
+            p = after;
+            if ((after < file.Length && PdfLexer.IsRegular(file[after])) || !TryReadHeader(file, i, out int number, out int start))
+            {
+                continue;
+            }
+
+            if (++found % 4096 == 0)
+            {
+                cancellation.ThrowIfCancellationRequested();
+            }
+
+            var lex = new PdfLexer(file, after);
+            PdfValue? value;
+            try
+            {
+                value = PdfParser.Parse(ref lex);
+            }
+            catch (InvalidDataException)
+            {
+                continue;
+            }
+
+            if (value is null)
+            {
+                continue;
+            }
+
+            p = lex.Position;
+            if (value is PdfDict dict && lex.Next() == PdfTokenKind.Keyword && lex.Token.SequenceEqual("stream"u8))
+            {
+                PdfStream stream = doc.ReadStream(file, dict, lex.Position, number, start, out p);
+                doc.Streams.Add(stream);
+                value = stream;
+            }
+
+            doc.Set(number, value, start);
+        }
+
+        doc.ReadTrailers(file);
+        doc.Encrypted = doc._trailers.Exists(t => t.Items.ContainsKey("Encrypt"))
+            || doc.Streams.Exists(s => s.Dict.Items.ContainsKey("Encrypt") && doc.NameOf(s.Dict["Type"]) == "XRef");
+        return doc;
+    }
+
+    /// <summary>Reads <c>N G</c> backwards from the <c>obj</c> keyword at <paramref name="i"/>.</summary>
+    private static bool TryReadHeader(ReadOnlySpan<byte> file, int i, out int number, out int start)
+    {
+        number = 0;
+        start = 0;
+        int j = i - 1;
+        if (j < 0 || !PdfLexer.IsWhite(file[j]))
+        {
+            return false;
+        }
+
+        j = SkipDigitsBack(file, SkipWhiteBack(file, j), 6, out int digits); // the generation
+        if (digits == 0 || j < 0 || !PdfLexer.IsWhite(file[j]))
+        {
+            return false;
+        }
+
+        int end = SkipWhiteBack(file, j) + 1;
+        j = SkipDigitsBack(file, end - 1, 10, out digits); // the object number
+        if (digits == 0 || (j >= 0 && PdfLexer.IsRegular(file[j])))
+        {
+            return false;
+        }
+
+        start = j + 1;
+        return int.TryParse(file[start..end], NumberStyles.None, CultureInfo.InvariantCulture, out number);
+    }
+
+    /// <summary>The last position at or before <paramref name="j"/> that isn't white space; -1 if none.</summary>
+    private static int SkipWhiteBack(ReadOnlySpan<byte> file, int j)
+    {
+        while (j >= 0 && PdfLexer.IsWhite(file[j]))
+        {
+            j--;
+        }
+
+        return j;
+    }
+
+    /// <summary>Moves back over up to <paramref name="max"/> digits ending at <paramref name="j"/>.</summary>
+    private static int SkipDigitsBack(ReadOnlySpan<byte> file, int j, int max, out int digits)
+    {
+        digits = 0;
+        while (j >= 0 && file[j] is >= (byte)'0' and <= (byte)'9' && digits < max)
+        {
+            j--;
+            digits++;
+        }
+
+        return j;
+    }
+
+    /// <summary>
+    /// Finds where the stream's data starts and ends. <c>/Length</c> is used when it's a number, or an object already
+    /// read, and the data really ends there; otherwise the data runs to the next <c>endstream</c>.
+    /// </summary>
+    private PdfStream ReadStream(ReadOnlySpan<byte> file, PdfDict dict, int afterKeyword, int number, int position, out int next)
+    {
+        int q = afterKeyword;
+        while (q < file.Length && file[q] == ' ')
+        {
+            q++; // not allowed, but written by some programs
+        }
+
+        if (q < file.Length && file[q] == '\r')
+        {
+            q++;
+        }
+
+        if (q < file.Length && file[q] == '\n')
+        {
+            q++;
+        }
+
+        long length = Resolve(dict["Length"]) is PdfNumber n ? (long)n.Value : -1;
+        if (length >= 0 && q + length <= file.Length)
+        {
+            int e = q + (int)length;
+            while (e < file.Length && PdfLexer.IsWhite(file[e]))
+            {
+                e++;
+            }
+
+            if (file[e..].StartsWith("endstream"u8))
+            {
+                next = e + 9;
+                return new PdfStream(dict, q, (int)length, number, position);
+            }
+        }
+
+        int end = file[q..].IndexOf("endstream"u8);
+        if (end < 0)
+        {
+            next = file.Length;
+            return new PdfStream(dict, q, file.Length - q, number, position);
+        }
+
+        end += q;
+        next = end + 9;
+        int dataEnd = end;
+        if (dataEnd > q && file[dataEnd - 1] == '\n')
+        {
+            dataEnd--;
+        }
+
+        if (dataEnd > q && file[dataEnd - 1] == '\r')
+        {
+            dataEnd--;
+        }
+
+        return new PdfStream(dict, q, dataEnd - q, number, position);
+    }
+
+    private void ReadTrailers(ReadOnlySpan<byte> file)
+    {
+        int p = 0;
+        while (p < file.Length)
+        {
+            int i = file[p..].IndexOf("trailer"u8);
+            if (i < 0)
+            {
+                return;
+            }
+
+            i += p;
+            p = i + 7;
+            if (InStream(i))
+            {
+                continue;
+            }
+
+            var lex = new PdfLexer(file, p);
+            try
+            {
+                if (PdfParser.Parse(ref lex) is PdfDict d)
+                {
+                    _trailers.Add(d);
+                    p = lex.Position;
+                }
+            }
+            catch (InvalidDataException)
+            {
+                // not a trailer after all: keep looking
+            }
+        }
+    }
+
+    private bool InStream(int offset)
+    {
+        int lo = 0;
+        int hi = Streams.Count - 1;
+        while (lo <= hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            PdfStream s = Streams[mid];
+            if (offset < s.Start)
+            {
+                hi = mid - 1;
+            }
+            else if (offset >= s.Start + s.Length)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void Set(int number, PdfValue value, long position)
+    {
+        if (!_objects.TryGetValue(number, out var old) || position >= old.Position)
+        {
+            _objects[number] = (value, position);
+        }
+    }
+
+    /// <summary>
+    /// Adds the objects in a decoded object stream (section 7.5.7). They count as defined where the object stream is.
+    /// </summary>
+    public void AddObjectStream(ReadOnlySpan<byte> decoded, PdfStream objectStream)
+    {
+        if (Resolve(objectStream.Dict["N"]) is not PdfNumber { Value: > 0 and <= 1_000_000 } count
+            || Resolve(objectStream.Dict["First"]) is not PdfNumber { Value: >= 0 } first || first.Value > decoded.Length)
+        {
+            return;
+        }
+
+        var lex = new PdfLexer(decoded);
+        var pairs = new List<(int Number, int Offset)>();
+        for (int k = 0; k < (int)count.Value; k++)
+        {
+            if (lex.Next() != PdfTokenKind.Integer)
+            {
+                break;
+            }
+
+            long number = lex.Integer;
+            if (lex.Next() != PdfTokenKind.Integer)
+            {
+                break;
+            }
+
+            pairs.Add(((int)Math.Min(number, int.MaxValue), (int)Math.Min(lex.Integer, int.MaxValue)));
+        }
+
+        ReadOnlySpan<byte> body = decoded[(int)first.Value..];
+        foreach ((int number, int offset) in pairs)
+        {
+            if (offset < 0 || offset >= body.Length)
+            {
+                continue;
+            }
+
+            var at = new PdfLexer(body, offset);
+            try
+            {
+                if (PdfParser.Parse(ref at) is { } v and not PdfKeyword)
+                {
+                    Set(number, v, objectStream.Position);
+                }
+            }
+            catch (InvalidDataException)
+            {
+                // a damaged object: the rest of the stream is still read
+            }
+        }
+    }
+
+    /// <summary>Follows references to the object they name; <see langword="null"/> for a missing object.</summary>
+    public PdfValue? Resolve(PdfValue? value)
+    {
+        for (int hops = 0; value is PdfRef r && hops < 16; hops++)
+        {
+            value = _objects.TryGetValue(r.Number, out var o) ? o.Value : null;
+        }
+
+        return value is PdfRef ? null : value;
+    }
+
+    /// <summary>The dictionary <paramref name="value"/> is or names, or the dictionary of the stream it names.</summary>
+    public PdfDict? Dict(PdfValue? value) => Resolve(value) switch
+    {
+        PdfDict d => d,
+        PdfStream s => s.Dict,
+        _ => null,
+    };
+
+    public string? NameOf(PdfValue? value) => Resolve(value) is PdfName n ? n.Value : null;
+
+    public double? NumberOf(PdfValue? value) => Resolve(value) is PdfNumber n ? n.Value : null;
+
+    public PdfFilter FilterOf(PdfDict dict)
+    {
+        PdfValue? f = Resolve(dict["Filter"]);
+        if (f is PdfArray a)
+        {
+            if (a.Items.Count == 0)
+            {
+                return PdfFilter.None;
+            }
+
+            if (a.Items.Count > 1)
+            {
+                return PdfFilter.Other;
+            }
+
+            f = Resolve(a.Items[0]);
+        }
+
+        return f switch
+        {
+            null => PdfFilter.None,
+            PdfName { Value: "FlateDecode" or "Fl" } => PdfFilter.Flate,
+            _ => PdfFilter.Other,
+        };
+    }
+
+    /// <summary>The document catalog (section 7.7.2), from the last trailer, or else the last object that is one.</summary>
+    public PdfDict? Catalog()
+    {
+        for (int i = _trailers.Count - 1; i >= 0; i--)
+        {
+            if (Dict(_trailers[i]["Root"]) is { } root)
+            {
+                return root;
+            }
+        }
+
+        for (int i = Streams.Count - 1; i >= 0; i--)
+        {
+            if (NameOf(Streams[i].Dict["Type"]) == "XRef" && Dict(Streams[i].Dict["Root"]) is { } root)
+            {
+                return root;
+            }
+        }
+
+        return _objects.Values.Where(o => o.Value is PdfDict d && NameOf(d["Type"]) == "Catalog")
+            .OrderBy(o => o.Position).Select(o => (PdfDict)o.Value).LastOrDefault();
+    }
+
+    /// <summary>
+    /// The pages in order, with the resources each inherits. If the page tree can't be read, every page object in the
+    /// file, in file order.
+    /// </summary>
+    public List<PdfPage> Pages()
+    {
+        var pages = new List<PdfPage>();
+        var seen = new HashSet<PdfDict>(ReferenceEqualityComparer.Instance);
+        if (Catalog() is { } catalog)
+        {
+            Walk(Dict(catalog["Pages"]), null, 0, pages, seen);
+        }
+
+        if (pages.Count == 0)
+        {
+            IEnumerable<PdfDict> found = _objects.Values.OrderBy(o => o.Position).Select(o => o.Value).OfType<PdfDict>()
+                .Where(d => NameOf(d["Type"]) == "Page").Take(MaxPages);
+            pages.AddRange(found.Select(d => new PdfPage(d, Dict(d["Resources"]), ContentsOf(d))));
+        }
+
+        return pages;
+    }
+
+    private void Walk(PdfDict? node, PdfDict? resources, int depth, List<PdfPage> pages, HashSet<PdfDict> seen)
+    {
+        if (node is null || depth > 64 || pages.Count >= MaxPages || !seen.Add(node))
+        {
+            return;
+        }
+
+        resources = Dict(node["Resources"]) ?? resources;
+        if (Resolve(node["Kids"]) is PdfArray kids && NameOf(node["Type"]) != "Page")
+        {
+            foreach (PdfValue kid in kids.Items)
+            {
+                Walk(Dict(kid), resources, depth + 1, pages, seen);
+            }
+        }
+        else
+        {
+            pages.Add(new PdfPage(node, resources, ContentsOf(node)));
+        }
+    }
+
+    private List<PdfStream> ContentsOf(PdfDict page)
+    {
+        var list = new List<PdfStream>();
+        switch (Resolve(page["Contents"]))
+        {
+            case PdfStream s:
+                list.Add(s);
+                break;
+            case PdfArray a:
+                list.AddRange(a.Items.Select(Resolve).OfType<PdfStream>());
+                break;
+        }
+
+        return list;
+    }
+}
+
+/// <summary>A page: its dictionary, the resources it uses (its own or inherited) and its content streams.</summary>
+internal sealed record PdfPage(PdfDict Dict, PdfDict? Resources, List<PdfStream> Contents);

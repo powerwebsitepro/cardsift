@@ -160,7 +160,7 @@ public static class Scanner
             result.Finished = DateTimeOffset.Now;
             result.PausedTime = pause?.PausedTime ?? TimeSpan.Zero;
             report.WriteSummary(result.Finished, result);
-            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; archives opened {result.ArchivesOpened}, entries scanned {result.ArchiveEntriesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
+            log.Write($"Finished: {result.Status}; files {result.FilesScanned}; archives opened {result.ArchivesOpened}, entries scanned {result.ArchiveEntriesScanned}; PDFs opened {result.PdfsOpened}, pages {result.PdfPagesScanned}; findings {result.Findings}; not scanned {result.NotScanned}; errors {result.ScanErrors}; images skipped {result.ImagesSkipped}; videos skipped {result.VideosSkipped}; audio skipped {result.AudioSkipped}; fonts skipped {result.FontsSkipped}; paused {(long)result.PausedTime.TotalSeconds} s; active {(long)result.ActiveTime.TotalSeconds} s; {(result.BytesPerSecond / (1024 * 1024)).ToString("0.0", CultureInfo.InvariantCulture)} MB/s");
         }
         catch (IOException ex)
         {
@@ -314,9 +314,22 @@ public static class Scanner
             result.ArchiveEntriesScanned += outcome.ArchiveEntries;
         }
 
+        if (outcome.IsPdf)
+        {
+            result.PdfsOpened++;
+            result.PdfPagesScanned += outcome.PdfPages;
+            result.ArchivesOpened += outcome.NestedArchives; // ZIPs attached to the PDF
+            result.ArchiveEntriesScanned += outcome.ArchiveEntries;
+        }
+
+        if (outcome.PdfNotLocked)
+        {
+            log.Write($"PDF {path} not opened: Windows wouldn't lock memory for it (scanned raw, listed as a container).");
+        }
+
         if (outcome.NestedNotLocked > 0)
         {
-            log.Write($"{outcome.NestedNotLocked} archive(s) inside {path} not opened: Windows wouldn't lock memory for them (listed as containers).");
+            log.Write($"{outcome.NestedNotLocked} archive(s) or PDF part(s) inside {path} not opened: Windows wouldn't lock memory for them (listed as containers).");
         }
 
         result.BytesScanned += outcome.Bytes;

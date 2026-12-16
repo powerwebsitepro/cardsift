@@ -327,14 +327,16 @@ public class ScannerTests
     }
 
     [Fact]
-    public void Pdf_is_scanned_raw_and_listed_as_not_scanned()
+    public void Pdf_without_pages_is_scanned_raw_and_not_listed()
     {
+        // Opened, but there are no pages: the raw pass still finds the number. See PdfTests for the rest.
         using var t = new TempFolder();
         t.WriteBytes("a.pdf", [.. "%PDF-1.4\n"u8, .. Encoding.ASCII.GetBytes($"({TestCards.Visa}) Tj")]);
         ScanResult r = Run(t);
         Assert.Equal(1, r.Findings);
-        JsonElement ns = Assert.Single(OfType(Records(r), "not_scanned"));
-        Assert.Equal("container", ns.GetProperty("reason").GetString());
+        Assert.Empty(OfType(Records(r), "not_scanned"));
+        Assert.Equal(1, r.PdfsOpened);
+        Assert.Equal(0, r.Containers);
         Assert.Equal(1, r.ExitCode);
     }
 
@@ -343,7 +345,7 @@ public class ScannerTests
     {
         using var t = new TempFolder();
         t.WriteBytes("a.7z", [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 1, 2, 3]);
-        t.WriteBytes("b.pdf", [.. "%PDF-1.7"u8]);
+        t.WriteBytes("b.rar", [.. "Rar!\u001A\u0007"u8, 0]);
         ScanResult r = Run(t);
         Assert.Equal(ScanStatus.Complete, r.Status);
         Assert.Equal(0, r.ExitCode);
