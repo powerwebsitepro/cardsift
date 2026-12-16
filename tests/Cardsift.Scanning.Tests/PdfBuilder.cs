@@ -1,0 +1,163 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+
+namespace Cardsift.Scanning.Tests;
+
+/// <summary>Writes small PDF files for tests: numbered objects, streams (Flate-compressed or not), an xref and a trailer.</summary>
+internal sealed class PdfBuilder
+{
+    private readonly List<byte[]?> _objects = [null];
+
+    /// <summary>Bytes written after the trailer, such as an incremental update.</summary>
+    public List<byte[]> Updates { get; } = [];
+
+    public static byte[] Latin1(string s) => Encoding.Latin1.GetBytes(s);
+
+    public static byte[] Flate(byte[] data)
+    {
+        using var memory = new MemoryStream();
+        using (var z = new ZLibStream(memory, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            z.Write(data);
+        }
+
+        return memory.ToArray();
+    }
+
+    /// <summary>Reserves an object number, to fill in later with <see cref="Set"/>.</summary>
+    public int Reserve()
+    {
+        _objects.Add(null);
+        return _objects.Count - 1;
+    }
+
+    public int Add(string body)
+    {
+        int n = Reserve();
+        Set(n, body);
+        return n;
+    }
+
+    public void Set(int number, string body) => _objects[number] = Latin1(body);
+
+    /// <summary>
+    /// Adds a stream. <paramref name="dict"/> is the inside of its dictionary, without <c>/Length</c> or
+    /// <c>/Filter</c>; <paramref name="filter"/> is written as given (<c>/FlateDecode</c> compresses the data).
+    /// </summary>
+    public int AddStream(string dict, byte[] data, string? filter = "/FlateDecode", int number = 0)
+    {
+        if (number == 0)
+        {
+            number = Reserve();
+        }
+
+        _objects[number] = Stream(dict, data, filter);
+        return number;
+    }
+
+    public static byte[] Stream(string dict, byte[] data, string? filter = "/FlateDecode")
+    {
+        byte[] body = filter == "/FlateDecode" ? Flate(data) : data;
+        string f = filter is null ? "" : $"/Filter {filter} ";
+        return [.. Latin1($"<<{dict} {f}/Length {body.Length.ToString(CultureInfo.InvariantCulture)}>>\nstream\n"), .. body, .. Latin1("\nendstream")];
+    }
+
+    public void SetRaw(int number, byte[] body) => _objects[number] = body;
+
+    /// <summary>A catalog and page tree for pages with the given content streams and resources.</summary>
+    public int Pages(string resources, params int[] contents)
+    {
+        int pagesNumber = Reserve();
+        var kids = new List<int>();
+        foreach (int c in contents)
+        {
+            kids.Add(Add($"<</Type /Page /Parent {pagesNumber} 0 R /MediaBox [0 0 612 792] /Contents {c} 0 R>>"));
+        }
+
+        Set(pagesNumber, $"<</Type /Pages /Resources {resources} /Count {kids.Count} /Kids [{string.Join(" ", kids.Select(k => $"{k} 0 R"))}]>>");
+        return Add($"<</Type /Catalog /Pages {pagesNumber} 0 R>>");
+    }
+
+    public byte[] Build(int root, string trailerExtra = "")
+    {
+        using var output = new MemoryStream();
+        void Write(byte[] b) => output.Write(b);
+        Write(Latin1("%PDF-1.7\n%âãÏÓ\n"));
+        var offsets = new long[_objects.Count];
+        for (int i = 1; i < _objects.Count; i++)
+        {
+            if (_objects[i] is not { } body)
+            {
+                continue;
+            }
+
+            offsets[i] = output.Position;
+            Write(Latin1($"{i} 0 obj\n"));
+            Write(body);
+            Write(Latin1("\nendobj\n"));
+        }
+
+        long xref = output.Position;
+        var sb = new StringBuilder($"xref\n0 {_objects.Count}\n0000000000 65535 f \n");
+        for (int i = 1; i < _objects.Count; i++)
+        {
+            sb.Append(CultureInfo.InvariantCulture, $"{offsets[i]:D10} 00000 n \n");
+        }
+
+        sb.Append(CultureInfo.InvariantCulture, $"trailer\n<</Size {_objects.Count} /Root {root} 0 R {trailerExtra}>>\nstartxref\n{xref}\n%%EOF\n");
+        Write(Latin1(sb.ToString()));
+        foreach (byte[] update in Updates)
+        {
+            Write(update);
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>A simple WinAnsi Helvetica font resource named /F1.</summary>
+    public int Helvetica() => Add("<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding>>");
+
+    /// <summary>
+    /// A composite font like the ones Chrome writes: Identity-H codes that are glyph numbers (here the character minus
+    /// 29, as in Chrome's Times subset), a /ToUnicode map back to the characters, and widths for each glyph.
+    /// </summary>
+    public int ChromeStyleFont(string characters)
+    {
+        var map = new StringBuilder("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+        map.Append(CultureInfo.InvariantCulture, $"{characters.Length} beginbfchar\n");
+        foreach (char c in characters)
+        {
+            map.Append(CultureInfo.InvariantCulture, $"<{c - 29:X4}> <{(int)c:X4}>\n");
+        }
+
+        map.Append("endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+        int toUnicode = AddStream("", Latin1(map.ToString()));
+        string widths = string.Join(" ", characters.Select(c => $"{c - 29} [{(c == ' ' ? 250 : 500)}]"));
+        int cid = Add($"<</Type /Font /Subtype /CIDFontType2 /BaseFont /AAAAAA+TimesNewRomanPSMT /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /DW 0 /W [{widths}]>>");
+        return Add($"<</Type /Font /Subtype /Type0 /BaseFont /AAAAAA+TimesNewRomanPSMT /Encoding /Identity-H /DescendantFonts [{cid} 0 R] /ToUnicode {toUnicode} 0 R>>");
+    }
+
+    /// <summary>
+    /// Content that draws <paramref name="text"/> the way Chrome does: glyph numbers in hex, and each run of the same
+    /// character drawn on its own with <c>Td</c> to where the previous glyph ended (500 units at 16 pt = 8 pt).
+    /// </summary>
+    public static byte[] ChromeStyleContent(string text)
+    {
+        var sb = new StringBuilder("BT\n/F4 16 Tf\n1 0 0 -1 8 22 Tm\n");
+        double pending = 0;
+        foreach (char c in text)
+        {
+            if (pending > 0)
+            {
+                sb.Append(CultureInfo.InvariantCulture, $"{pending} 0 Td ");
+            }
+
+            sb.Append(CultureInfo.InvariantCulture, $"<{c - 29:X4}> Tj\n");
+            pending = c == ' ' ? 4 : 8;
+        }
+
+        sb.Append("ET\n");
+        return Latin1(sb.ToString());
+    }
+}

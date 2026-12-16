@@ -125,6 +125,8 @@ internal sealed class ReportWriter : IDisposable
         j.WriteNumber("files_scanned", result.FilesScanned);
         j.WriteNumber("archives_opened", result.ArchivesOpened);
         j.WriteNumber("archive_entries_scanned", result.ArchiveEntriesScanned);
+        j.WriteNumber("pdfs_opened", result.PdfsOpened);
+        j.WriteNumber("pdf_pages_scanned", result.PdfPagesScanned);
         j.WriteNumber("bytes_scanned", result.BytesScanned);
         j.WriteNumber("findings", result.Findings);
         j.WriteStartObject("findings_by_level");

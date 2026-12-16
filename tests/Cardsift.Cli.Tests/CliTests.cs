@@ -84,6 +84,32 @@ public class CliTests
     }
 
     [Fact]
+    public void Console_shows_pdfs_opened_and_the_page_of_a_finding()
+    {
+        string root = Path.Join(Path.GetTempPath(), "cardsift-cli-tests", Guid.NewGuid().ToString("N"));
+        string data = Path.Join(root, "data");
+        Directory.CreateDirectory(data);
+        string content = $"BT /F1 12 Tf 72 720 Td ({Visa}) Tj ET";
+        File.WriteAllText(Path.Join(data, "doc.pdf"), "%PDF-1.4\n1 0 obj <</Type /Catalog /Pages 2 0 R>> endobj\n"
+            + "2 0 obj <</Type /Pages /Count 1 /Kids [3 0 R]>> endobj\n3 0 obj <</Type /Page /Parent 2 0 R /Contents 4 0 R>> endobj\n"
+            + $"4 0 obj <</Length {content.Length}>>\nstream\n{content}\nendstream\nendobj\n");
+        try
+        {
+            using var output = new StringWriter();
+            App.Run([data, "--fast"], output, TextWriter.Null, CancellationToken.None,
+                outputRoot: Path.Join(root, "out"), runMode: RunMode.StandardUser, showProgress: false);
+            string text = output.ToString();
+            Assert.Contains("PDFs:             1 opened (1 page scanned)", text, StringComparison.Ordinal);
+            Assert.Contains("doc.pdf > page 1: 1 (test numbers, first: 411111******1111, line 1)", text, StringComparison.Ordinal);
+            Assert.Contains("Containers:       0 (7z, RAR, ...: files inside not opened)", text, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Scan_finds_card_data_and_console_has_no_full_number()
     {
         string root = Path.Join(Path.GetTempPath(), "cardsift-cli-tests", Guid.NewGuid().ToString("N"));

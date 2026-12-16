@@ -130,6 +130,12 @@ public sealed class ScanResult
     /// <summary>Entries read from ZIP files, and gzip files whose contents were read (one each).</summary>
     public long ArchiveEntriesScanned { get; set; }
 
+    /// <summary>PDF files whose pages were read (also counted in <see cref="FilesScanned"/>).</summary>
+    public long PdfsOpened { get; set; }
+
+    /// <summary>Pages of those PDFs whose text was rebuilt and scanned.</summary>
+    public long PdfPagesScanned { get; set; }
+
     /// <summary>Findings written to the report.</summary>
     public long Findings { get; set; }
 
@@ -176,8 +182,8 @@ public sealed class ScanResult
     public long NotScanned { get; set; }
 
     /// <summary>
-    /// Archives whose files inside are not opened (7z, RAR, ..., and archives two levels down or too large) and PDFs,
-    /// whose raw bytes are scanned. A known gap, counted separately. ZIP and gzip files on disk are opened, so they
+    /// Archives whose files inside are not opened (7z, RAR, ..., and archives two levels down or too large), and PDFs
+    /// whose pages weren't read (too large, or inside an archive), whose raw bytes are scanned. A known gap, counted separately. ZIP and gzip files on disk are opened, so they
     /// aren't counted here.
     /// </summary>
     public long Containers { get; set; }

@@ -11,7 +11,7 @@ internal enum FileOutcome
     Error,
 }
 
-internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0, long NestedArchives = 0, long NestedNotLocked = 0);
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0, long NestedArchives = 0, long NestedNotLocked = 0, bool IsPdf = false, long PdfPages = 0, bool PdfNotLocked = false);
 
 /// <summary>
 /// Scans one file at a time with one reusable, pinned read buffer and one detection session.
@@ -114,6 +114,7 @@ internal sealed partial class FileScanner : IDisposable
         int used = 0;
         long total = 0;
         bool container = false;
+        bool pdfNotLocked = false;
         try
         {
             _session.Reset();
@@ -161,6 +162,18 @@ internal sealed partial class FileScanner : IDisposable
                         return new FileScanResult(FileOutcome.Scanned, n, IsContainer: true, IsArchive: true); // skipped: see ContainerFormats
                     }
 
+                    // Its pages are read, which means jumping around in it. Larger PDFs, and test streams that can't
+                    // seek, are scanned raw and listed as containers, as before.
+                    if (stream.CanSeek && ContainerFormats.IsPdf(_buffer.AsSpan(0, n)) && stream.Length <= PdfLimit)
+                    {
+                        if (ReadPdf(stream, onEvent, pause, cancellation, ref used) is { } pdf)
+                        {
+                            return pdf;
+                        }
+
+                        pdfNotLocked = true; // nothing read yet: the first read is still in the buffer
+                    }
+
                     container = ContainerFormats.IsPdf(_buffer.AsSpan(0, n));
                 }
 
@@ -173,7 +186,7 @@ internal sealed partial class FileScanner : IDisposable
 
             _session.Complete(_findings);
             Emit(onEvent, null);
-            return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container);
+            return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container, PdfNotLocked: pdfNotLocked);
         }
         catch (Exception ex) when (BelongsToFile(ex))
         {
