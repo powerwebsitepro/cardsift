@@ -49,6 +49,9 @@ internal sealed partial class FileScanner
     private readonly HashSet<string> _pdfUnsupported = [];
     private string? _pdfContainerListed;
 
+    // Copies of uncompressed content and decoded font maps: counted toward the expansion limit, but not as bytes scanned.
+    private long _pdfCopied;
+
     /// <summary>Test hook: a smaller size limit for PDFs whose pages are read.</summary>
     internal int PdfLimit { get; init; } = MaxPdf;
 
@@ -88,6 +91,7 @@ internal sealed partial class FileScanner
             stream.ReadExactly(file);
             StartArchive(length);
             _pdfPages = 0;
+            _pdfCopied = 0;
             _pdfOpened = true;
             _pdfDamaged.Clear();
             _pdfUnsupported.Clear();
@@ -108,7 +112,7 @@ internal sealed partial class FileScanner
             }
 
             ListPdfProblems(onEvent);
-            return new FileScanResult(FileOutcome.Scanned, length + _expanded, IsPdf: _pdfOpened, PdfPages: _pdfPages,
+            return new FileScanResult(FileOutcome.Scanned, length + _expanded - _pdfCopied, IsPdf: _pdfOpened, PdfPages: _pdfPages,
                 ArchiveEntries: _entries, NestedArchives: _nestedOpened, NestedNotLocked: _nestedNotLocked);
         }
     }
@@ -124,15 +128,15 @@ internal sealed partial class FileScanner
             doc = PdfDocument.Load(file, cancellation);
             if (doc.Encrypted)
             {
-                ScanPdfRaw(file, [], onEvent, pause, cancellation);
-                onEvent(FileEvent.NotScanned(null, NotScannedReason.Encrypted));
-                _pdfOpened = false; // listed as encrypted instead
-                return;
+                pages = [];
+                blanked = [];
             }
-
-            ReadObjectStreams(doc, file, arenas[0], onEvent, cancellation);
-            pages = doc.Pages();
-            blanked = StreamsReadDecoded(doc, pages);
+            else
+            {
+                ReadObjectStreams(doc, file, arenas[0], onEvent, cancellation);
+                pages = doc.Pages();
+                blanked = StreamsReadDecoded(doc, pages);
+            }
         }
         catch (Exception ex) when (ex is PdfTooLargeException || ParserFailed(ex))
         {
@@ -152,13 +156,17 @@ internal sealed partial class FileScanner
         // Pass 1: the file raw, without what the other passes read.
         List<(int Start, int Length)> blanks = [.. doc.Streams.Where(blanked.Contains).Select(s => (s.Start, s.Length))];
         ScanPdfRaw(file, blanks, onEvent, pause, cancellation);
-
-        // Pass 2: the text of each page.
-        var read = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance); // read as page text
-        foreach (PdfPage page in pages)
+        if (doc.Encrypted)
         {
-            read.UnionWith(page.Contents);
+            // Read raw only, outside the fallback above: a problem while reporting doesn't rescan it.
+            onEvent(FileEvent.NotScanned(null, NotScannedReason.Encrypted));
+            _pdfOpened = false; // listed as encrypted instead
+            return;
         }
+
+        // Pass 2: the text of each page. A stream that couldn't be decoded into locked memory isn't added to `read`, so
+        // pass 3 reads it through the read buffer.
+        var read = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
 
         var fonts = new Dictionary<PdfDict, PdfFont>(ReferenceEqualityComparer.Instance);
         var sink = new PdfTextSink(_buffer, n =>
@@ -171,10 +179,15 @@ internal sealed partial class FileScanner
 
         Memory<byte> DecodeForm(PdfStream form, int depth)
         {
-            read.Add(form);
             LockedArena arena = arenas[depth];
             arena.Truncate(0);
-            return PdfContentOutcome(DecodePdfStream(doc, file, form, arena), onEvent) ? arena.Data : Memory<byte>.Empty;
+            PdfDecode outcome = DecodePdfStream(doc, file, form, arena);
+            if (outcome is PdfDecode.Ok or PdfDecode.Damaged)
+            {
+                read.Add(form);
+            }
+
+            return PdfContentOutcome(outcome, onEvent) ? arena.Data : Memory<byte>.Empty;
         }
 
         PdfFont Font(PdfDict dict)
@@ -218,6 +231,7 @@ internal sealed partial class FileScanner
 
             if (readable)
             {
+                read.UnionWith(page.Contents);
                 extractor.Run(content.Data.Span, page.Resources, PdfMatrix.Identity);
             }
 
@@ -270,6 +284,7 @@ internal sealed partial class FileScanner
     private void ReadObjectStreams(PdfDocument doc, ArraySegment<byte> file, LockedArena arena, Action<FileEvent> onEvent,
         CancellationToken cancellation)
     {
+        bool listed = false;
         foreach (PdfStream s in doc.Streams)
         {
             if (doc.NameOf(s.Dict["Type"]) != "ObjStm")
@@ -283,11 +298,27 @@ internal sealed partial class FileScanner
             {
                 doc.AddObjectStream(arena.Data.Span, s); // a damaged one is listed by the third pass
             }
-            else
+            else if (outcome == PdfDecode.Unsupported)
             {
+                // Read in no pass: listed under its own entry.
                 _pdfEntry = "object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture);
                 PdfContentOutcome(outcome, onEvent);
                 _pdfEntry = null;
+            }
+            else
+            {
+                // Too large, or no locked memory for it: pass 3 still reads it through the read buffer, but the pages
+                // and objects in it are missed, so the PDF is listed as not fully opened, once.
+                if (outcome == PdfDecode.NotLocked)
+                {
+                    _nestedNotLocked++;
+                }
+
+                if (!listed)
+                {
+                    listed = true;
+                    onEvent(FileEvent.NotScanned(null, NotScannedReason.Container));
+                }
             }
 
             cancellation.ThrowIfCancellationRequested();
@@ -649,7 +680,7 @@ internal sealed partial class FileScanner
         }
     }
 
-    /// <summary>Counts decoded or copied bytes toward the expansion limit; past it, reading the PDF stops.</summary>
+    /// <summary>Counts copied bytes toward the expansion limit, but not as bytes scanned; past it, reading the PDF stops.</summary>
     private void CountExpanded(long n)
     {
         if (_expanded + n > _budget)
@@ -658,6 +689,7 @@ internal sealed partial class FileScanner
         }
 
         _expanded += n;
+        _pdfCopied += n;
     }
 
     /// <summary>A Flate decompressor for <paramref name="data"/>, which some programs write without the zlib header.</summary>

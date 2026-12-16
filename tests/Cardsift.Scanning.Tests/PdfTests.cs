@@ -403,10 +403,50 @@ public class PdfTests
         int calls = 0;
         List<FileEvent> events = Events(pdf, out FileScanResult result,
             () => new FileScanner { CreateLockedBuffer = size => ++calls == 1 ? LockedBuffer.TryCreate(size) : null });
-        FileEvent e = Assert.Single(events);
+        FileEvent e = Assert.Single(events, e => e.Finding is null);
         Assert.Equal(NotScannedReason.Container, e.Reason);
         Assert.Equal("page 1", e.Entry);
         Assert.True(result.NestedNotLocked > 0);
+        Assert.Equal("object 2", Assert.Single(events, e => e.Finding is not null).Entry); // read in pass 3 instead
+    }
+
+    [Fact]
+    public void Uncompressed_form_that_cant_be_locked_is_read_in_the_third_pass()
+    {
+        // The file and the page get locked buffers; the form doesn't.
+        int form = 0;
+        byte[] pdf = OnePage("/X1 Do", resources: "<</Font <</F1 1 0 R>> /XObject <</X1 3 0 R>>>>",
+            more: b => form = b.AddStream("/Type /XObject /Subtype /Form", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"), filter: null));
+        int calls = 0;
+        List<FileEvent> events = Events(pdf, () => new FileScanner { CreateLockedBuffer = size => ++calls <= 2 ? LockedBuffer.TryCreate(size) : null });
+        Assert.Equal($"object {form}", Assert.Single(events, e => e.Finding is not null).Entry);
+        FileEvent ns = Assert.Single(events, e => e.Finding is null);
+        Assert.Equal(NotScannedReason.Container, ns.Reason);
+        Assert.Equal("page 1", ns.Entry);
+    }
+
+    [Fact]
+    public void Object_stream_that_cant_be_locked_is_still_read_and_the_pdf_listed_once()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        string body = $"<</FT /Tx /V ({TestCards.GeneratedVisa})>>";
+        int objStm = b.AddStream("/Type /ObjStm /N 1 /First 5", Latin1("9 0 " + " " + body));
+        byte[] pdf = b.Build(b.Pages(F1, c));
+        int calls = 0;
+        List<FileEvent> events = Events(pdf, () => new FileScanner { CreateLockedBuffer = size => ++calls == 1 ? LockedBuffer.TryCreate(size) : null });
+        Assert.Equal($"object {objStm}", Assert.Single(events, e => e.Finding is not null).Entry);
+        Assert.Contains(events, e => e.Reason == NotScannedReason.Container && e.Entry is null);
+    }
+
+    [Fact]
+    public void Copies_of_an_uncompressed_form_dont_count_as_bytes_scanned()
+    {
+        byte[] pdf = OnePage(string.Concat(Enumerable.Repeat("/X1 Do ", 20)), resources: "<</XObject <</X1 3 0 R>>>>",
+            more: b => b.AddStream("/Type /XObject /Subtype /Form", Latin1("BT ET " + new string(' ', 100_000)), filter: null));
+        Events(pdf, out FileScanResult result);
+        Assert.True(result.Bytes < pdf.Length + 1000, $"{result.Bytes} bytes for a {pdf.Length}-byte file");
     }
 
     [Fact]
