@@ -172,7 +172,7 @@ internal sealed class PdfFont
             f._simple = SimpleEncoding(doc, font);
             f.ReadSimpleWidths(doc, font);
             if (subtype == "Type3" && doc.Resolve(font["FontMatrix"]) is PdfArray { Items.Count: 6 } matrix
-                && doc.NumberOf(matrix.Items[0]) is double a && a != 0)
+                && doc.NumberOf(matrix.Items[0]) is double a && Math.Abs(a) > 1e-9)
             {
                 f.Scale = Math.Abs(a);
             }

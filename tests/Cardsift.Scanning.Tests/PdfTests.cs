@@ -361,6 +361,7 @@ public class PdfTests
         Assert.Equal("unsupported_compression", ns.GetProperty("reason").GetString());
         Assert.Equal("page 1", Entry(ns));
         Assert.Equal(1, r.PdfsOpened);
+        Assert.Equal(0, r.PdfPagesScanned); // its text wasn't read
     }
 
     [Fact]
@@ -435,6 +436,136 @@ public class PdfTests
             Assert.True(b.IsDisposed, "locked buffer not freed");
             Assert.True(b.Storage.IndexOfAnyExcept((byte)0) < 0, "locked buffer not cleared");
         });
+    }
+
+    [Fact]
+    public void Negative_offset_in_an_object_stream_doesnt_stop_the_raw_pass()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        b.AddStream("/Type /ObjStm /N 1 /First 5", Latin1("5 -3 <</A 1>>"));
+        b.Add($"<</FT /Tx /V ({TestCards.GeneratedVisa})>>");
+        (ScanResult r, List<JsonElement> findings) = ScanOne(b.Build(b.Pages(F1, c)));
+        Assert.Null(Entry(Assert.Single(findings)));
+        Assert.Equal(0, r.ScanErrors);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+    }
+
+    [Fact]
+    public void Uncompressed_form_the_page_draws_is_reported_once()
+    {
+        (_, List<JsonElement> findings) = ScanOne(OnePage("/X1 Do", resources: "<</Font <</F1 1 0 R>> /XObject <</X1 3 0 R>>>>",
+            more: b => b.AddStream("/Type /XObject /Subtype /Form", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"), filter: null)));
+        Assert.Equal("page 1", Entry(Assert.Single(findings)));
+    }
+
+    [Fact]
+    public void Uncompressed_annotation_appearance_is_reported_once()
+    {
+        // Written without /Subtype /Form, as some form-filling tools do, and listed on the page many times.
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        int ap = b.AddStream("/BBox [0 0 200 20] /Resources <</Font <</F1 1 0 R>>>>",
+            Latin1($"BT /F1 10 Tf 2 5 Td ({TestCards.GeneratedVisa}) Tj ET"), filter: null);
+        int annot = b.Add($"<</Type /Annot /Subtype /Widget /AP <</N {ap} 0 R>>>>");
+        int pages = b.Reserve();
+        string list = string.Join(" ", Enumerable.Repeat($"{annot} 0 R", 10_000));
+        int page = b.Add($"<</Type /Page /Parent {pages} 0 R /Resources {F1} /Contents {c} 0 R /Annots [{list}]>>");
+        b.Set(pages, $"<</Type /Pages /Count 1 /Kids [{page} 0 R]>>");
+        (_, List<JsonElement> findings) = ScanOne(b.Build(b.Add($"<</Type /Catalog /Pages {pages} 0 R>>")));
+        Assert.Equal("page 1", Entry(Assert.Single(findings)));
+    }
+
+    [Fact]
+    public void Uncompressed_form_no_page_draws_is_read_once_as_an_object()
+    {
+        int form = 0;
+        (_, List<JsonElement> findings) = ScanOne(OnePage("BT ET",
+            more: b => form = b.AddStream("/Type /XObject /Subtype /Form", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"), filter: null)));
+        Assert.Equal($"object {form}", Entry(Assert.Single(findings)));
+    }
+
+    [Fact]
+    public void Uncompressed_form_drawn_many_times_counts_toward_the_expansion_limit()
+    {
+        string draws = string.Concat(Enumerable.Repeat("/X1 Do ", 2000));
+        byte[] pdf = OnePage(draws, resources: "<</XObject <</X1 3 0 R>>>>",
+            more: b => b.AddStream("/Type /XObject /Subtype /Form", Latin1("BT ET " + new string(' ', 50_000)), filter: null));
+        List<FileEvent> events = Events(pdf, () => new FileScanner { ExpansionLimit = 10 });
+        Assert.Contains(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
+    }
+
+    [Fact]
+    public void Font_maps_count_toward_the_expansion_limit()
+    {
+        // 50 fonts share one CMap that decodes to 100 KB: each decodes it again, 5 MB in all, past a 1 MB limit.
+        var b = new PdfBuilder();
+        int cmap = b.AddStream("", Latin1(new string(' ', 100_000)));
+        var fonts = new StringBuilder();
+        var text = new StringBuilder("BT ");
+        for (int i = 0; i < 50; i++)
+        {
+            int f = b.Add($"<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {cmap} 0 R>>");
+            fonts.Append($"/F{i} {f} 0 R ");
+            text.Append($"/F{i} 12 Tf (x) Tj ");
+        }
+
+        int c = b.AddStream("", Latin1(text + "ET"));
+        byte[] pdf = b.Build(b.Pages($"<</Font <<{fonts}>>>>", c));
+        List<FileEvent> events = Events(pdf, () => new FileScanner { ExpansionLimit = 1_000_000 / pdf.Length });
+        Assert.Contains(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
+    }
+
+    [Fact]
+    public void Object_stream_that_cant_be_decoded_is_listed()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        int objStm = b.AddStream("/Type /ObjStm /N 1 /First 4", Latin1("\x80\x0B\x60\x50"), filter: "/LZWDecode");
+        (_, _) = ScanOne(b.Build(b.Pages(F1, c)), out List<JsonElement> records);
+        JsonElement ns = Assert.Single(Of(records, "not_scanned"));
+        Assert.Equal("unsupported_compression", ns.GetProperty("reason").GetString());
+        Assert.Equal($"object {objStm}", Entry(ns));
+    }
+
+    [Fact]
+    public void Stream_without_a_zlib_header_is_read_in_the_third_pass()
+    {
+        using var memory = new MemoryStream();
+        using (var d = new System.IO.Compression.DeflateStream(memory, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            d.Write(Latin1($"<</FT /Tx /V ({TestCards.GeneratedVisa})>>"));
+        }
+
+        byte[] raw = memory.ToArray();
+        int data = 0;
+        (_, List<JsonElement> findings) = ScanOne(OnePage("BT ET", more: b =>
+        {
+            data = b.Reserve();
+            b.SetRaw(data, [.. Latin1($"<</Filter /FlateDecode /Length {raw.Length}>>\nstream\n"), .. raw, .. Latin1("\nendstream")]);
+        }), out List<JsonElement> records);
+        Assert.Equal($"object {data}", Entry(Assert.Single(findings)));
+        Assert.Empty(Of(records, "not_scanned"));
+    }
+
+    [Fact]
+    public void Damaged_form_drawn_several_times_counts_as_one_page()
+    {
+        byte[] good = Flate(Latin1("BT ET\n" + string.Concat(Enumerable.Range(0, 3000).Select(i => $"BT ({i * 7919 % 1009}) Tj ET\n"))));
+        byte[] cut = [.. good];
+        cut.AsSpan(good.Length / 2, 8).Fill(0xFF);
+        byte[] pdf = OnePage("/X1 Do /X1 Do /X1 Do", resources: "<</XObject <</X1 3 0 R>>>>", more: b =>
+        {
+            int form = b.Reserve();
+            b.SetRaw(form, [.. Latin1($"<</Type /XObject /Subtype /Form /Filter /FlateDecode /Length {cut.Length}>>\nstream\n"), .. cut, .. Latin1("\nendstream")]);
+        });
+        (_, _) = ScanOne(pdf, out List<JsonElement> records);
+        JsonElement ns = Assert.Single(Of(records, "not_scanned"));
+        Assert.Equal("damaged", ns.GetProperty("reason").GetString());
+        Assert.Equal(1, ns.GetProperty("entries").GetInt32());
     }
 
     [Theory]

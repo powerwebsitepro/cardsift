@@ -37,13 +37,16 @@ internal sealed partial class FileScanner
     // Spaces fed to the raw pass in place of the streams read in the other two: offsets stay those of the file.
     private static readonly byte[] Blank = CreateBlank();
 
+    // How many annotations on one page have their appearance read; the rest are read in the third pass.
+    private const int MaxAnnotationsPerPage = 2000;
+
     private long _pdfPages;
     private bool _pdfOpened;
     private string? _pdfEntry;
     private string? _pdfDamagedFirst;
-    private int _pdfDamaged;
+    private readonly HashSet<string> _pdfDamaged = [];
     private string? _pdfUnsupportedFirst;
-    private int _pdfUnsupported;
+    private readonly HashSet<string> _pdfUnsupported = [];
     private string? _pdfContainerListed;
 
     /// <summary>Test hook: a smaller size limit for PDFs whose pages are read.</summary>
@@ -86,8 +89,8 @@ internal sealed partial class FileScanner
             StartArchive(length);
             _pdfPages = 0;
             _pdfOpened = true;
-            _pdfDamaged = 0;
-            _pdfUnsupported = 0;
+            _pdfDamaged.Clear();
+            _pdfUnsupported.Clear();
             _pdfDamagedFirst = _pdfUnsupportedFirst = _pdfContainerListed = null;
 
             var arenas = new LockedArena[PdfTextExtractor.MaxFormDepth + 1];
@@ -123,43 +126,44 @@ internal sealed partial class FileScanner
     private void ReadPdfParts(ArraySegment<byte> file, LockedArena[] arenas, Action<FileEvent> onEvent, ScanPause? pause,
         CancellationToken cancellation)
     {
-        PdfDocument doc = PdfDocument.Load(file, cancellation);
-        if (doc.Encrypted)
+        PdfDocument doc;
+        List<PdfPage> pages;
+        HashSet<PdfStream> blanked; // read in the other two passes, so blanked out of the raw one
+        try
         {
-            ScanPdfRaw(file, [], onEvent, pause, cancellation);
-            onEvent(FileEvent.NotScanned(null, NotScannedReason.Encrypted));
-            _pdfOpened = false; // listed as encrypted instead
-            return;
-        }
-
-        // Object streams hold most objects in newer files, including the page tree. Their objects are parsed and the
-        // decoded data cleared again; the third pass reads them for card data.
-        foreach (PdfStream s in doc.Streams)
-        {
-            if (doc.NameOf(s.Dict["Type"]) == "ObjStm")
+            doc = PdfDocument.Load(file, cancellation);
+            if (doc.Encrypted)
             {
-                arenas[0].Truncate(0);
-                if (DecodePdfStream(doc, file, s, arenas[0]) is PdfDecode.Ok or PdfDecode.Damaged)
-                {
-                    doc.AddObjectStream(arenas[0].Data.Span, s);
-                }
-
-                cancellation.ThrowIfCancellationRequested();
+                ScanPdfRaw(file, [], onEvent, pause, cancellation);
+                onEvent(FileEvent.NotScanned(null, NotScannedReason.Encrypted));
+                _pdfOpened = false; // listed as encrypted instead
+                return;
             }
-        }
 
-        List<PdfPage> pages = doc.Pages();
-        var read = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance); // read as page text
-        foreach (PdfPage page in pages)
+            ReadObjectStreams(doc, file, arenas[0], onEvent, cancellation);
+            pages = doc.Pages();
+            blanked = StreamsReadDecoded(doc, pages);
+        }
+        catch (Exception ex) when (ex is PdfTooLargeException || ParserFailed(ex))
         {
-            read.UnionWith(page.Contents);
+            // Nothing is lost to a file the parser can't make sense of, or to a bomb in its object streams: the whole
+            // file is read raw, as cardsift 0.2.0 did.
+            ScanPdfRaw(file, [], onEvent, pause, cancellation);
+            _pdfOpened = false;
+            if (ex is PdfTooLargeException)
+            {
+                throw;
+            }
+
+            onEvent(FileEvent.NotScanned(null, NotScannedReason.Damaged));
+            return;
         }
 
         // Pass 1: the file raw, without what the other passes read.
         var blanks = new List<(int Start, int Length)>();
         foreach (PdfStream s in doc.Streams)
         {
-            if (doc.FilterOf(s.Dict) == PdfFilter.Flate || read.Contains(s))
+            if (blanked.Contains(s))
             {
                 blanks.Add((s.Start, s.Length));
             }
@@ -168,6 +172,12 @@ internal sealed partial class FileScanner
         ScanPdfRaw(file, blanks, onEvent, pause, cancellation);
 
         // Pass 2: the text of each page.
+        var read = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance); // read as page text
+        foreach (PdfPage page in pages)
+        {
+            read.UnionWith(page.Contents);
+        }
+
         var fonts = new Dictionary<PdfDict, PdfFont>(ReferenceEqualityComparer.Instance);
         var sink = new PdfTextSink(_buffer, n =>
         {
@@ -230,33 +240,38 @@ internal sealed partial class FileScanner
             }
 
             content.Truncate(0);
-            ReadAnnotations(doc, page, extractor, sink, DecodeForm);
+            bool annotations = ReadAnnotations(doc, page, extractor, sink, DecodeForm);
             sink.Flush();
             _session.Complete(_findings);
             Emit(onEvent, _pdfEntry);
-            _pdfPages++;
+            if (readable || annotations)
+            {
+                _pdfPages++;
+            }
+
             cancellation.ThrowIfCancellationRequested();
             pause?.WaitWhilePaused(cancellation);
         }
 
         _pdfEntry = null;
 
-        // Pass 3: the other compressed streams, read like ZIP entries.
+        // Pass 3: the other streams left out of the raw pass, read like ZIP entries.
         foreach (PdfStream s in doc.Streams)
         {
-            if (read.Contains(s) || doc.FilterOf(s.Dict) != PdfFilter.Flate || NotText(doc, s.Dict))
+            PdfFilter filter = doc.FilterOf(s.Dict);
+            if (read.Contains(s) || !blanked.Contains(s) || filter == PdfFilter.Other || NotText(doc, s.Dict))
             {
                 continue;
             }
 
             string name = "object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture);
             using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
-            using var data = new ZLibStream(input, CompressionMode.Decompress);
+            using Stream data = filter == PdfFilter.None ? input : Decompressor(input, file.AsSpan(s.Start, s.Length));
             switch (ReadEntry(data, name, 0, 0, onEvent, pause, cancellation))
             {
                 case EntryOutcome.Damaged:
                     _pdfDamagedFirst ??= name;
-                    _pdfDamaged++;
+                    _pdfDamaged.Add(name);
                     break;
                 case EntryOutcome.TooLarge:
                     throw new PdfTooLargeException();
@@ -266,49 +281,145 @@ internal sealed partial class FileScanner
         }
     }
 
-    /// <summary>Reads the appearance of each annotation on the page (filled-in form fields, comments) as page text.</summary>
-    private static void ReadAnnotations(PdfDocument doc, PdfPage page, PdfTextExtractor extractor, PdfTextSink sink,
-        Func<PdfStream, int, Memory<byte>> decode)
+    /// <summary>
+    /// Object streams hold most objects in newer files, including the page tree. Their objects are parsed and the
+    /// decoded data cleared again; the third pass reads them for card data. One that can't be decoded is listed.
+    /// </summary>
+    private void ReadObjectStreams(PdfDocument doc, ArraySegment<byte> file, LockedArena arena, Action<FileEvent> onEvent,
+        CancellationToken cancellation)
     {
-        if (doc.Resolve(page.Dict["Annots"]) is not PdfArray annots)
+        foreach (PdfStream s in doc.Streams)
         {
-            return;
+            if (doc.NameOf(s.Dict["Type"]) != "ObjStm")
+            {
+                continue;
+            }
+
+            arena.Truncate(0);
+            PdfDecode outcome = DecodePdfStream(doc, file, s, arena);
+            if (outcome is PdfDecode.Ok or PdfDecode.Damaged)
+            {
+                doc.AddObjectStream(arena.Data.Span, s); // a damaged one is listed by the third pass
+            }
+            else
+            {
+                _pdfEntry = "object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture);
+                PdfContentOutcome(outcome, onEvent);
+                _pdfEntry = null;
+            }
+
+            cancellation.ThrowIfCancellationRequested();
         }
 
-        foreach (PdfValue item in annots.Items)
+        arena.Truncate(0);
+    }
+
+    /// <summary>
+    /// The streams read decoded in the second and third passes, and so left out of the raw one: the Flate-compressed
+    /// ones, the pages' content, and forms and annotation appearances that aren't compressed in a way cardsift can't
+    /// decode. A stream left out of the raw pass and not drawn on any page is read in the third pass.
+    /// </summary>
+    private static HashSet<PdfStream> StreamsReadDecoded(PdfDocument doc, List<PdfPage> pages)
+    {
+        var blanked = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
+        foreach (PdfStream s in doc.Streams)
         {
-            PdfValue? normal = doc.Dict(doc.Dict(item)?["AP"])?["N"];
-            var appearances = new List<PdfStream>();
-            switch (doc.Resolve(normal))
+            PdfFilter filter = doc.FilterOf(s.Dict);
+            if (filter == PdfFilter.Flate || (filter == PdfFilter.None && doc.NameOf(s.Dict["Subtype"]) == "Form"))
+            {
+                blanked.Add(s);
+            }
+        }
+
+        foreach (PdfPage page in pages)
+        {
+            blanked.UnionWith(page.Contents);
+            foreach (PdfStream s in Appearances(doc, page))
+            {
+                if (doc.FilterOf(s.Dict) != PdfFilter.Other)
+                {
+                    blanked.Add(s);
+                }
+            }
+        }
+
+        return blanked;
+    }
+
+    /// <summary>A bug in cardsift's PDF parser, or a file it doesn't expect, rather than a problem reading the file.</summary>
+    private static bool ParserFailed(Exception ex) =>
+        ex is InvalidDataException or IndexOutOfRangeException or ArgumentException or InvalidCastException
+            or NullReferenceException or OverflowException or KeyNotFoundException or InvalidOperationException;
+
+    /// <summary>
+    /// Reads the appearance of each annotation on the page (filled-in form fields, comments) as page text; returns
+    /// whether any was read.
+    /// </summary>
+    private static bool ReadAnnotations(PdfDocument doc, PdfPage page, PdfTextExtractor extractor, PdfTextSink sink,
+        Func<PdfStream, int, Memory<byte>> decode)
+    {
+        bool any = false;
+        foreach (PdfStream s in Appearances(doc, page))
+        {
+            if (!extractor.CountForm())
+            {
+                break; // the rest are read in the third pass
+            }
+
+            Memory<byte> content = decode(s, 1);
+            if (content.IsEmpty)
+            {
+                continue;
+            }
+
+            sink.NewLine();
+            extractor.NewPart();
+            extractor.Run(content.Span, doc.Dict(s.Dict["Resources"]), PdfMatrix.Identity, 1);
+            any = true;
+        }
+
+        return any;
+    }
+
+    /// <summary>
+    /// The normal appearances of the page's first <see cref="MaxAnnotationsPerPage"/> annotations, each once, however
+    /// often the page lists it: one per annotation, or one per state, such as a check box's on and off.
+    /// </summary>
+    private static List<PdfStream> Appearances(PdfDocument doc, PdfPage page)
+    {
+        var found = new List<PdfStream>();
+        if (doc.Resolve(page.Dict["Annots"]) is not PdfArray annots)
+        {
+            return found;
+        }
+
+        var seen = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
+        void Add(PdfValue? v)
+        {
+            if (doc.Resolve(v) is PdfStream s && seen.Add(s))
+            {
+                found.Add(s);
+            }
+        }
+
+        for (int i = 0; i < Math.Min(annots.Items.Count, MaxAnnotationsPerPage); i++)
+        {
+            switch (doc.Resolve(doc.Dict(doc.Dict(annots.Items[i])?["AP"])?["N"]))
             {
                 case PdfStream s:
-                    appearances.Add(s);
+                    Add(s);
                     break;
-                case PdfDict states: // one appearance per state, such as a check box's on and off
+                case PdfDict states:
                     foreach (PdfValue v in states.Items.Values)
                     {
-                        if (doc.Resolve(v) is PdfStream state)
-                        {
-                            appearances.Add(state);
-                        }
+                        Add(v);
                     }
 
                     break;
             }
-
-            foreach (PdfStream s in appearances)
-            {
-                Memory<byte> content = decode(s, 1);
-                if (content.IsEmpty)
-                {
-                    continue;
-                }
-
-                sink.NewLine();
-                extractor.Reset();
-                extractor.Run(content.Span, doc.Dict(s.Dict["Resources"]), PdfMatrix.Identity, 1);
-            }
         }
+
+        return found;
     }
 
     /// <summary>Streams that hold no text: images, fonts and cross-reference data.</summary>
@@ -368,11 +479,11 @@ internal sealed partial class FileScanner
                 return true;
             case PdfDecode.Damaged:
                 _pdfDamagedFirst ??= _pdfEntry;
-                _pdfDamaged++;
+                _pdfDamaged.Add(_pdfEntry ?? "");
                 return true;
             case PdfDecode.Unsupported:
                 _pdfUnsupportedFirst ??= _pdfEntry;
-                _pdfUnsupported++;
+                _pdfUnsupported.Add(_pdfEntry ?? "");
                 return false;
             case PdfDecode.NotLocked:
                 _nestedNotLocked++;
@@ -390,19 +501,19 @@ internal sealed partial class FileScanner
     }
 
     /// <summary>
-    /// Pages with damaged content and streams that failed to decompress, and pages compressed in a way cardsift can't
-    /// decode, each listed once per PDF with the number of them, like ZIP entries in an unsupported method.
+    /// Pages and streams with damaged content, and pages compressed in a way cardsift can't decode, each listed once per
+    /// PDF with the number of pages or streams, like ZIP entries in an unsupported method.
     /// </summary>
     private void ListPdfProblems(Action<FileEvent> onEvent)
     {
-        if (_pdfUnsupported > 0)
+        if (_pdfUnsupported.Count > 0)
         {
-            onEvent(FileEvent.NotScanned(_pdfUnsupportedFirst, NotScannedReason.UnsupportedCompression, _pdfUnsupported));
+            onEvent(FileEvent.NotScanned(_pdfUnsupportedFirst, NotScannedReason.UnsupportedCompression, _pdfUnsupported.Count));
         }
 
-        if (_pdfDamaged > 0)
+        if (_pdfDamaged.Count > 0)
         {
-            onEvent(FileEvent.NotScanned(_pdfDamagedFirst, NotScannedReason.Damaged, _pdfDamaged));
+            onEvent(FileEvent.NotScanned(_pdfDamagedFirst, NotScannedReason.Damaged, _pdfDamaged.Count));
         }
     }
 
@@ -420,6 +531,7 @@ internal sealed partial class FileScanner
                         return PdfDecode.NotLocked;
                 }
 
+                CountExpanded(s.Length); // a form drawn many times is copied each time
                 file.AsSpan(s.Start, s.Length).CopyTo(arena.Free);
                 arena.Commit(s.Length);
                 return PdfDecode.Ok;
@@ -491,43 +603,97 @@ internal sealed partial class FileScanner
 
     /// <summary>
     /// Decodes a small stream that holds no card data, such as a CMap, into ordinary memory; <see langword="null"/> when
-    /// it can't be decoded or is larger than <see cref="PdfFont.MaxCMap"/>.
+    /// it can't be decoded or is larger than <see cref="PdfFont.MaxCMap"/>. It counts toward the expansion limit, and
+    /// every copy but the one returned (which the caller clears) is cleared: a damaged file could point it at other data.
     /// </summary>
-    private static byte[]? DecodeSmall(PdfDocument doc, ArraySegment<byte> file, PdfStream s)
+    private byte[]? DecodeSmall(PdfDocument doc, ArraySegment<byte> file, PdfStream s)
     {
         switch (doc.FilterOf(s.Dict))
         {
             case PdfFilter.None:
-                return s.Length <= PdfFont.MaxCMap ? file.AsSpan(s.Start, s.Length).ToArray() : null;
-            case PdfFilter.Flate:
-                try
-                {
-                    using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
-                    using var data = new ZLibStream(input, CompressionMode.Decompress);
-                    using var output = new MemoryStream();
-                    byte[] chunk = new byte[InflateChunk];
-                    int n;
-                    while ((n = data.Read(chunk)) > 0)
-                    {
-                        if (output.Length + n > PdfFont.MaxCMap)
-                        {
-                            return null;
-                        }
-
-                        output.Write(chunk, 0, n);
-                    }
-
-                    return output.ToArray();
-                }
-                catch (InvalidDataException)
+                if (s.Length > PdfFont.MaxCMap)
                 {
                     return null;
                 }
 
+                CountExpanded(s.Length);
+                return file.AsSpan(s.Start, s.Length).ToArray();
+            case PdfFilter.Flate:
+                break;
             default:
                 return null;
         }
+
+        byte[] buffer = new byte[Math.Min(InflateChunk, PdfFont.MaxCMap)];
+        int length = 0;
+        try
+        {
+            using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
+            using Stream data = Decompressor(input, file.AsSpan(s.Start, s.Length));
+            while (true)
+            {
+                if (length == buffer.Length)
+                {
+                    if (buffer.Length >= PdfFont.MaxCMap)
+                    {
+                        Span<byte> probe = stackalloc byte[1];
+                        int more = data.Read(probe);
+                        probe.Clear();
+                        if (more > 0)
+                        {
+                            return null;
+                        }
+
+                        break;
+                    }
+
+                    byte[] larger = new byte[Math.Min(buffer.Length * 2, PdfFont.MaxCMap)];
+                    buffer.AsSpan().CopyTo(larger);
+                    Array.Clear(buffer);
+                    buffer = larger;
+                }
+
+                int n = data.Read(buffer, length, buffer.Length - length);
+                if (n == 0)
+                {
+                    break;
+                }
+
+                CountExpanded(n);
+                length += n;
+            }
+
+            return buffer.AsSpan(0, length).ToArray();
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+        finally
+        {
+            Array.Clear(buffer);
+        }
     }
+
+    /// <summary>Counts decoded or copied bytes toward the expansion limit; past it, reading the PDF stops.</summary>
+    private void CountExpanded(long n)
+    {
+        if (_expanded + n > _budget)
+        {
+            throw new PdfTooLargeException();
+        }
+
+        _expanded += n;
+    }
+
+    /// <summary>A Flate decompressor for <paramref name="data"/>, which some programs write without the zlib header.</summary>
+    private static Stream Decompressor(Stream input, ReadOnlySpan<byte> data) => HasZlibHeader(data)
+        ? new ZLibStream(input, CompressionMode.Decompress)
+        : new DeflateStream(input, CompressionMode.Decompress);
+
+    /// <summary>Whether <paramref name="data"/> starts with a zlib header (RFC 1950): Deflate, and a valid check value.</summary>
+    private static bool HasZlibHeader(ReadOnlySpan<byte> data) =>
+        data.Length >= 2 && (data[0] & 0x0F) == 8 && data[0] >> 4 <= 7 && ((data[0] << 8) | data[1]) % 31 == 0;
 
     private static byte[] CreateBlank()
     {

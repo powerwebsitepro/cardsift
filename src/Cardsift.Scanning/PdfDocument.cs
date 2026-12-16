@@ -273,16 +273,11 @@ internal sealed class PdfDocument
             p = lex.Position;
             if (value is PdfDict dict)
             {
-                PdfLexer save = lex;
                 if (lex.Next() == PdfTokenKind.Keyword && lex.Token.SequenceEqual("stream"u8))
                 {
                     PdfStream stream = doc.ReadStream(file, dict, lex.Position, number, start, out p);
                     doc.Streams.Add(stream);
                     value = stream;
-                }
-                else
-                {
-                    lex = save;
                 }
             }
 
@@ -447,6 +442,7 @@ internal sealed class PdfDocument
             }
             catch (InvalidDataException)
             {
+                // not a trailer after all: keep looking
             }
         }
     }
@@ -516,7 +512,7 @@ internal sealed class PdfDocument
         ReadOnlySpan<byte> body = decoded[(int)first.Value..];
         foreach ((int number, int offset) in pairs)
         {
-            if (offset >= body.Length)
+            if (offset < 0 || offset >= body.Length)
             {
                 continue;
             }
@@ -531,6 +527,7 @@ internal sealed class PdfDocument
             }
             catch (InvalidDataException)
             {
+                // a damaged object: the rest of the stream is still read
             }
         }
     }

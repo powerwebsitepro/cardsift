@@ -170,11 +170,32 @@ internal sealed class PdfTextExtractor(PdfDocument doc, Func<PdfDict, PdfFont> f
         Other,
     }
 
-    /// <summary>Starts a new page or annotation: what comes next doesn't continue the text before it.</summary>
+    /// <summary>Starts a new page: what comes next doesn't continue the text before it, and the form count starts over.</summary>
     public void Reset()
     {
         _hasLast = false;
         _formsDrawn = 0;
+    }
+
+    /// <summary>
+    /// Starts an annotation on the same page: what comes next doesn't continue the text before it, but forms drawn
+    /// still count toward the page's <see cref="MaxFormsPerPage"/>.
+    /// </summary>
+    public void NewPart() => _hasLast = false;
+
+    /// <summary>
+    /// Counts a form drawn from outside page content, such as an annotation's appearance, toward the page's
+    /// <see cref="MaxFormsPerPage"/>; <see langword="false"/> when the page has drawn its limit.
+    /// </summary>
+    public bool CountForm()
+    {
+        if (_formsDrawn >= MaxFormsPerPage)
+        {
+            return false;
+        }
+
+        _formsDrawn++;
+        return true;
     }
 
     /// <summary>Reads a page's (or annotation appearance's) content with its resources.</summary>
