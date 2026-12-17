@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace Cardsift.Scanning;
 
-/// <summary>A PDF object (ISO 32000-1, section 7.3). Strings keep no data: the structure cardsift reads never needs it.</summary>
+/// <summary>A PDF object (ISO 32000-1, section 7.3). Strings keep no data, only where they are.</summary>
 internal abstract class PdfValue
 {
 }
@@ -17,10 +17,33 @@ internal sealed class PdfName(string value) : PdfValue
     public string Value { get; } = value;
 }
 
-/// <summary>A string in the file structure. Its text isn't kept: it could be card data, and nothing here needs it.</summary>
-internal sealed class PdfString : PdfValue
+/// <summary>
+/// A string in the file structure. Its text isn't kept, only where it is in the data it was read from (the file, or a
+/// decoded object stream): it could be card data. An encrypted file's strings are decrypted where they are.
+/// </summary>
+internal sealed class PdfString(int start, int length, bool hex) : PdfValue
 {
-    public static readonly PdfString Instance = new();
+    /// <summary>Where the string's token starts: after the opening parenthesis or angle bracket.</summary>
+    public int Start { get; } = start;
+
+    public int Length { get; } = length;
+
+    public bool Hex { get; } = hex;
+
+    /// <summary>
+    /// The string's bytes, read from <paramref name="source"/>, which must be what the string was read from. Only for
+    /// strings that can't hold card data, such as an encryption dictionary's.
+    /// </summary>
+    public byte[] Bytes(ReadOnlySpan<byte> source)
+    {
+        if (Start + Length > source.Length)
+        {
+            return [];
+        }
+
+        byte[] copy = source.Slice(Start, Length).ToArray();
+        return copy[..(Hex ? PdfLexer.DecodeHex(copy) : PdfLexer.UnescapeLiteral(copy))];
+    }
 }
 
 internal sealed class PdfKeyword(string value) : PdfValue
@@ -48,18 +71,23 @@ internal sealed class PdfDict : PdfValue
 }
 
 /// <summary>A stream object: its dictionary, and where its (still encoded) data is in the file.</summary>
-internal sealed class PdfStream(PdfDict dict, int start, int length, int objectNumber, int position) : PdfValue
+internal sealed class PdfStream(PdfDict dict, int start, int length, int objectNumber, int generation, int position) : PdfValue
 {
     public PdfDict Dict { get; } = dict;
 
     public int Start { get; } = start;
 
-    public int Length { get; } = length;
+    public int Length { get; private set; } = length;
 
     public int ObjectNumber { get; } = objectNumber;
 
+    public int Generation { get; } = generation;
+
     /// <summary>Where the object starts in the file (its <c>N G obj</c> line).</summary>
     public int Position { get; } = position;
+
+    /// <summary>The data was decrypted in place, and may now be shorter (AES drops its IV and padding).</summary>
+    public void Decrypted(int length) => Length = length;
 }
 
 internal enum PdfFilter
@@ -105,7 +133,7 @@ internal static class PdfParser
             case PdfTokenKind.Name:
                 return new PdfName(PdfLexer.NameString(lex.Token));
             case PdfTokenKind.String or PdfTokenKind.HexString:
-                return PdfString.Instance;
+                return new PdfString(lex.Start, lex.Length, kind == PdfTokenKind.HexString);
             case PdfTokenKind.ArrayStart:
             {
                 if (depth >= MaxDepth)
@@ -221,6 +249,9 @@ internal sealed class PdfDocument
     private readonly Dictionary<int, (PdfValue Value, long Position)> _objects = [];
     private readonly List<PdfDict> _trailers = [];
 
+    /// <summary>Every object read from the file itself (not from object streams), in file order, including those an update replaced.</summary>
+    public List<PdfFileObject> FileObjects { get; } = [];
+
     /// <summary>Every stream object in the file, in file order, including those an update replaced.</summary>
     public List<PdfStream> Streams { get; } = [];
 
@@ -246,7 +277,7 @@ internal sealed class PdfDocument
             i += p;
             int after = i + 3;
             p = after;
-            if ((after < file.Length && PdfLexer.IsRegular(file[after])) || !TryReadHeader(file, i, out int number, out int start))
+            if ((after < file.Length && PdfLexer.IsRegular(file[after])) || !TryReadHeader(file, i, out int number, out int generation, out int start))
             {
                 continue;
             }
@@ -275,11 +306,12 @@ internal sealed class PdfDocument
             p = lex.Position;
             if (value is PdfDict dict && lex.Next() == PdfTokenKind.Keyword && lex.Token.SequenceEqual("stream"u8))
             {
-                PdfStream stream = doc.ReadStream(file, dict, lex.Position, number, start, out p);
+                PdfStream stream = doc.ReadStream(file, dict, lex.Position, number, generation, start, out p);
                 doc.Streams.Add(stream);
                 value = stream;
             }
 
+            doc.FileObjects.Add(new PdfFileObject(number, generation, value));
             doc.Set(number, value, start);
         }
 
@@ -290,9 +322,10 @@ internal sealed class PdfDocument
     }
 
     /// <summary>Reads <c>N G</c> backwards from the <c>obj</c> keyword at <paramref name="i"/>.</summary>
-    private static bool TryReadHeader(ReadOnlySpan<byte> file, int i, out int number, out int start)
+    private static bool TryReadHeader(ReadOnlySpan<byte> file, int i, out int number, out int generation, out int start)
     {
         number = 0;
+        generation = 0;
         start = 0;
         int j = i - 1;
         if (j < 0 || !PdfLexer.IsWhite(file[j]))
@@ -300,8 +333,10 @@ internal sealed class PdfDocument
             return false;
         }
 
-        j = SkipDigitsBack(file, SkipWhiteBack(file, j), 6, out int digits); // the generation
-        if (digits == 0 || j < 0 || !PdfLexer.IsWhite(file[j]))
+        int genEnd = SkipWhiteBack(file, j) + 1;
+        j = SkipDigitsBack(file, genEnd - 1, 6, out int digits); // the generation
+        if (digits == 0 || j < 0 || !PdfLexer.IsWhite(file[j])
+            || !int.TryParse(file[(j + 1)..genEnd], NumberStyles.None, CultureInfo.InvariantCulture, out generation))
         {
             return false;
         }
@@ -345,7 +380,8 @@ internal sealed class PdfDocument
     /// Finds where the stream's data starts and ends. <c>/Length</c> is used when it's a number, or an object already
     /// read, and the data really ends there; otherwise the data runs to the next <c>endstream</c>.
     /// </summary>
-    private PdfStream ReadStream(ReadOnlySpan<byte> file, PdfDict dict, int afterKeyword, int number, int position, out int next)
+    private PdfStream ReadStream(ReadOnlySpan<byte> file, PdfDict dict, int afterKeyword, int number, int generation, int position,
+        out int next)
     {
         int q = afterKeyword;
         while (q < file.Length && file[q] == ' ')
@@ -375,7 +411,7 @@ internal sealed class PdfDocument
             if (file[e..].StartsWith("endstream"u8))
             {
                 next = e + 9;
-                return new PdfStream(dict, q, (int)length, number, position);
+                return new PdfStream(dict, q, (int)length, number, generation, position);
             }
         }
 
@@ -383,7 +419,7 @@ internal sealed class PdfDocument
         if (end < 0)
         {
             next = file.Length;
-            return new PdfStream(dict, q, file.Length - q, number, position);
+            return new PdfStream(dict, q, file.Length - q, number, generation, position);
         }
 
         end += q;
@@ -399,7 +435,7 @@ internal sealed class PdfDocument
             dataEnd--;
         }
 
-        return new PdfStream(dict, q, dataEnd - q, number, position);
+        return new PdfStream(dict, q, dataEnd - q, number, generation, position);
     }
 
     private void ReadTrailers(ReadOnlySpan<byte> file)
@@ -436,7 +472,8 @@ internal sealed class PdfDocument
         }
     }
 
-    private bool InStream(int offset)
+    /// <summary>Whether <paramref name="offset"/> is in a stream's data, as first read.</summary>
+    public bool InStream(int offset)
     {
         int lo = 0;
         int hi = Streams.Count - 1;
@@ -570,6 +607,30 @@ internal sealed class PdfDocument
         };
     }
 
+    /// <summary>
+    /// An entry of the trailer (section 7.5.5): from the last trailer that has it, or else the last cross-reference stream.
+    /// </summary>
+    public PdfValue? TrailerValue(string key)
+    {
+        for (int i = _trailers.Count - 1; i >= 0; i--)
+        {
+            if (_trailers[i][key] is { } v)
+            {
+                return v;
+            }
+        }
+
+        for (int i = Streams.Count - 1; i >= 0; i--)
+        {
+            if (NameOf(Streams[i].Dict["Type"]) == "XRef" && Streams[i].Dict[key] is { } v)
+            {
+                return v;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The document catalog (section 7.7.2), from the last trailer, or else the last object that is one.</summary>
     public PdfDict? Catalog()
     {
@@ -653,6 +714,9 @@ internal sealed class PdfDocument
         return list;
     }
 }
+
+/// <summary>An object as read from the file, with its number and generation (which make its key in an encrypted file).</summary>
+internal sealed record PdfFileObject(int Number, int Generation, PdfValue Value);
 
 /// <summary>A page: its dictionary, the resources it uses (its own or inherited) and its content streams.</summary>
 internal sealed record PdfPage(PdfDict Dict, PdfDict? Resources, List<PdfStream> Contents);

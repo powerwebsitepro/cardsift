@@ -314,21 +314,129 @@ public class PdfTests
         Assert.Single(findings);
     }
 
-    [Fact]
-    public void Encrypted_pdf_is_scanned_raw_and_listed()
+    private static PdfEncryption Encryption(string kind, string password = "") => kind switch
+    {
+        "rc4-40" => PdfEncryption.Rc4(2, 40, password),
+        "rc4-128" => PdfEncryption.Rc4(3, 128, password),
+        "aes-128" => PdfEncryption.Aes128(userPassword: password),
+        _ => PdfEncryption.Aes256(password),
+    };
+
+    /// <summary>
+    /// An encrypted one-page PDF: a card number in the page's text, and another in a form field's value, a string in
+    /// an object of its own.
+    /// </summary>
+    private static byte[] EncryptedPdf(PdfEncryption e, Action<PdfBuilder>? more = null)
     {
         var b = new PdfBuilder();
         b.Helvetica();
-        int c = b.AddStream("", Latin1("BT ET"));
-        b.Add($"<</FT /Tx /V ({TestCards.GeneratedVisa})>>"); // in a real file this string would be encrypted too
-        int encrypt = b.Add("<</Filter /Standard /V 2 /R 3 /Length 128 /P -4 /O <00> /U <00>>>");
-        (ScanResult r, List<JsonElement> findings) = ScanOne(b.Build(b.Pages(F1, c), $"/Encrypt {encrypt} 0 R"), out List<JsonElement> records);
+        int c = b.Reserve();
+        b.SetRaw(c, e.Stream(c, "", Latin1($"BT /F1 12 Tf 72 720 Td ({TestCards.GeneratedVisa}) Tj ET")));
+        int field = b.Reserve();
+        b.Set(field, $"<</FT /Tx /T {e.String(field, "card")} /V {e.String(field, TestCards.GeneratedMastercard)}>>");
+        more?.Invoke(b);
+        int encrypt = b.Add($"<<{e.Dict}>>");
+        return b.Build(b.Pages(F1, c), PdfEncryption.Trailer(encrypt));
+    }
+
+    [Theory]
+    [InlineData("rc4-40")]
+    [InlineData("rc4-128")]
+    [InlineData("aes-128")]
+    [InlineData("aes-256")]
+    public void Encrypted_pdf_without_a_user_password_is_decrypted_and_read(string kind)
+    {
+        (ScanResult r, List<JsonElement> findings) = ScanOne(EncryptedPdf(Encryption(kind)), out List<JsonElement> records);
+
+        Assert.Equal(2, findings.Count);
+        Assert.Contains(findings, f => Entry(f) == "page 1" && Masked(f).EndsWith("9017", StringComparison.Ordinal));
+        Assert.Contains(findings, f => Entry(f) is null && Masked(f).EndsWith("1232", StringComparison.Ordinal)); // the field, in the raw pass
+        Assert.Empty(Of(records, "not_scanned"));
+        Assert.Equal(1, r.PdfsOpened);
+        Assert.Equal(1, r.PdfPagesScanned);
+        Assert.Equal(ScanStatus.Complete, r.Status);
+    }
+
+    [Theory]
+    [InlineData("rc4-128")]
+    [InlineData("aes-256")]
+    public void Encrypted_pdf_that_needs_a_password_is_scanned_raw_and_listed(string kind)
+    {
+        (ScanResult r, List<JsonElement> findings) = ScanOne(EncryptedPdf(Encryption(kind, "secret"),
+            b => b.Add($"<</Info ({TestCards.GeneratedVisa})>>")), out List<JsonElement> records); // as if not encrypted
 
         Assert.Null(Entry(Assert.Single(findings)));
         Assert.Equal("encrypted", Assert.Single(Of(records, "not_scanned")).GetProperty("reason").GetString());
         Assert.Equal(0, r.PdfsOpened);
         Assert.Equal(0, r.Containers);
         Assert.Equal(ScanStatus.Complete, r.Status);
+    }
+
+    [Fact]
+    public void Encrypted_object_stream_is_decrypted_and_read_in_the_third_pass()
+    {
+        PdfEncryption e = Encryption("aes-128");
+        int objStm = 0;
+        byte[] pdf = EncryptedPdf(e, b =>
+        {
+            objStm = b.Reserve();
+            string body = $"<</FT /Tx /V ({TestCards.GeneratedVisa})>>"; // strings in an object stream aren't encrypted on their own
+            b.SetRaw(objStm, e.Stream(objStm, "/Type /ObjStm /N 1 /First 5", Latin1("9 0  " + body)));
+        });
+        List<FileEvent> events = Events(pdf, out FileScanResult result); // also checks the read buffer, which held AES output
+        Assert.Contains(events, ev => ev.Finding is not null && ev.Entry == $"object {objStm}");
+        Assert.True(result.IsPdf);
+    }
+
+    [Fact]
+    public void Metadata_left_unencrypted_is_read_as_it_is()
+    {
+        PdfEncryption e = PdfEncryption.Aes128(encryptMetadata: false);
+        (_, List<JsonElement> findings) = ScanOne(EncryptedPdf(e,
+            b => b.AddStream("/Type /Metadata /Subtype /XML", Latin1($"<x:xmpmeta>{TestCards.GeneratedVisa}</x:xmpmeta>"), filter: null)));
+        Assert.Equal(3, findings.Count);
+        Assert.Equal(2, findings.Count(f => Entry(f) is null)); // the field and the metadata
+    }
+
+    [Fact]
+    public void Strings_under_the_identity_filter_are_left_as_they_are()
+    {
+        PdfEncryption e = PdfEncryption.Aes128(strF: "/Identity");
+        (_, List<JsonElement> findings) = ScanOne(EncryptedPdf(e, b => b.Add($"<</FT /Tx /V ({TestCards.GeneratedVisa})>>")));
+        Assert.Contains(findings, f => Entry(f) is null && Masked(f).EndsWith("9017", StringComparison.Ordinal));
+        Assert.Contains(findings, f => Entry(f) == "page 1");
+    }
+
+    [Fact]
+    public void Encrypted_literal_string_with_escapes_is_decrypted()
+    {
+        PdfEncryption e = Encryption("rc4-128");
+        byte[] pdf = EncryptedPdf(e, b =>
+        {
+            int n = b.Reserve();
+            byte[] cipher = e.Encrypt(n, Latin1(TestCards.GeneratedVisa));
+            var literal = new StringBuilder();
+            for (int i = 0; i < cipher.Length; i++)
+            {
+                byte c = cipher[i];
+                literal.Append(i % 2 == 0 || c is (byte)'(' or (byte)')' or (byte)'\\' or (byte)'\r'
+                    ? "\\" + Convert.ToString(c, 8).PadLeft(3, '0') // every other byte as an octal escape
+                    : ((char)c).ToString());
+            }
+
+            b.SetRaw(n, [.. Latin1("<</FT /Tx /V ("), .. Latin1(literal.ToString()), .. Latin1(")>>")]);
+        });
+        (_, List<JsonElement> findings) = ScanOne(pdf);
+        Assert.Contains(findings, f => Entry(f) is null && Masked(f).EndsWith("9017", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Damaged_aes_string_doesnt_stop_the_pdf_being_read()
+    {
+        PdfEncryption e = Encryption("aes-256");
+        (ScanResult r, List<JsonElement> findings) = ScanOne(EncryptedPdf(e, b => b.Add("<</V <0102030405> /W <> /X (\\001)>>")));
+        Assert.Equal(2, findings.Count);
+        Assert.Equal(1, r.PdfPagesScanned);
     }
 
     [Fact]
