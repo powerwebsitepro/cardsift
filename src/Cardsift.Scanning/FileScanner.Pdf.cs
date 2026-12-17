@@ -18,7 +18,8 @@ namespace Cardsift.Scanning;
 /// <item>Every other Flate-compressed stream, decoded and read like a ZIP entry (form field values in object streams,
 /// metadata, attached files): <c>entry</c> <c>object 12</c>. Images, fonts and cross-reference streams are skipped.</item>
 /// </list>
-/// <para>An encrypted PDF is read raw only and listed as <c>encrypted</c>. A larger PDF, or one Windows won't lock memory
+/// <para>An encrypted PDF that opens without a password is decrypted in place first (<see cref="PdfSecurity"/>); one
+/// that needs a password is read raw only and listed as <c>encrypted</c>. A larger PDF, or one Windows won't lock memory
 /// for, is read raw and listed as a container, as before.</para>
 /// </remarks>
 internal sealed partial class FileScanner
@@ -123,10 +124,25 @@ internal sealed partial class FileScanner
         PdfDocument doc;
         List<PdfPage> pages;
         HashSet<PdfStream> blanked; // read in the other two passes, so blanked out of the raw one
+        bool needsPassword = false;
         try
         {
             doc = PdfDocument.Load(file, cancellation);
             if (doc.Encrypted)
+            {
+                using PdfSecurity? security = PdfSecurity.Open(doc, file);
+                if (security is null)
+                {
+                    needsPassword = true;
+                }
+                else
+                {
+                    // In place, in the locked copy; the read buffer holds AES output on the way and is cleared after.
+                    security.DecryptDocument(doc, file, _buffer, cancellation);
+                }
+            }
+
+            if (needsPassword)
             {
                 pages = [];
                 blanked = [];
@@ -156,7 +172,7 @@ internal sealed partial class FileScanner
         // Pass 1: the file raw, without what the other passes read.
         List<(int Start, int Length)> blanks = [.. doc.Streams.Where(blanked.Contains).Select(s => (s.Start, s.Length))];
         ScanPdfRaw(file, blanks, onEvent, pause, cancellation);
-        if (doc.Encrypted)
+        if (needsPassword)
         {
             // Read raw only, outside the fallback above: a problem while reporting doesn't rescan it.
             onEvent(FileEvent.NotScanned(null, NotScannedReason.Encrypted));
@@ -354,7 +370,8 @@ internal sealed partial class FileScanner
     /// <summary>A bug in cardsift's PDF parser, or a file it doesn't expect, rather than a problem reading the file.</summary>
     private static bool ParserFailed(Exception ex) =>
         ex is InvalidDataException or IndexOutOfRangeException or ArgumentException or InvalidCastException
-            or NullReferenceException or OverflowException or KeyNotFoundException or InvalidOperationException;
+            or NullReferenceException or OverflowException or KeyNotFoundException or InvalidOperationException
+            or System.Security.Cryptography.CryptographicException;
 
     /// <summary>
     /// Reads the appearance of each annotation on the page (filled-in form fields, comments) as page text; returns
