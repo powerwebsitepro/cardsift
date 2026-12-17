@@ -717,6 +717,134 @@ public class PdfTests
     }
 
     [Theory]
+    [InlineData("/Type /XRef", false)]
+    [InlineData("/Subtype /Image", false)]
+    [InlineData("/Subtype /Type1C", false)]
+    [InlineData("/Subtype /CIDFontType0C", false)]
+    [InlineData("/Subtype /OpenType", false)]
+    [InlineData("/Length1 5", false)]
+    [InlineData("/Length2 5", false)]
+    [InlineData("/Length3 5", false)]
+    [InlineData("/Type /Metadata /Subtype /XML", true)]
+    [InlineData("/Type /XObject /Subtype /PS", true)]
+    [InlineData("/Type /EmbeddedFile", true)]
+    [InlineData("/Subtype /Image2", true)]
+    public void Streams_that_hold_no_text_are_left_out_of_the_third_pass(string dict, bool read)
+    {
+        int data = 0;
+        byte[] pdf = OnePage("BT ET", more: b => data = b.AddStream(dict, Latin1($"<</V ({TestCards.GeneratedVisa})>>")));
+        List<FileEvent> events = Events(pdf);
+        Assert.Equal(read ? [$"object {data}"] : Array.Empty<string?>(), events.Where(e => e.Finding is not null).Select(e => e.Entry));
+        Assert.DoesNotContain(events, e => e.Finding is null);
+    }
+
+    /// <summary>A page that draws a card number with a Chrome-style font, its map added by <paramref name="addMap"/>.</summary>
+    private static byte[] ChromePage(Func<PdfBuilder, byte[], int> addMap)
+    {
+        string text = $"Card {TestCards.GeneratedVisa}";
+        var b = new PdfBuilder();
+        int font = b.ChromeStyleFont(new string([.. text.Distinct()]), map => addMap(b, map));
+        int content = b.AddStream("", ChromeStyleContent(text));
+        return b.Build(b.Pages($"<</Font <</F4 {font} 0 R>>>>", content));
+    }
+
+    private static List<string?> PageFindings(byte[] pdf, Func<FileScanner>? create = null) =>
+        [.. Events(pdf, create).Where(e => e.Finding is not null).Select(e => e.Entry)];
+
+    private static byte[] RawDeflate(byte[] data)
+    {
+        using var memory = new MemoryStream();
+        using (var d = new System.IO.Compression.DeflateStream(memory, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            d.Write(data);
+        }
+
+        return memory.ToArray();
+    }
+
+    private static int AddRawStream(PdfBuilder b, string dict, byte[] data)
+    {
+        int n = b.Reserve();
+        b.SetRaw(n, [.. Latin1($"<<{dict} /Length {data.Length}>>\nstream\n"), .. data, .. Latin1("\nendstream")]);
+        return n;
+    }
+
+    [Fact]
+    public void Font_map_without_a_zlib_header_is_read()
+    {
+        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => AddRawStream(b, "/Filter /FlateDecode", RawDeflate(map)))));
+    }
+
+    [Fact]
+    public void Font_map_with_a_zlib_header_is_read()
+    {
+        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => b.AddStream("", map))));
+        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => b.AddStream("", map, filter: null))));
+    }
+
+    [Fact]
+    public void Font_map_in_another_compression_is_left_out()
+    {
+        // Without its map the font's codes are glyph numbers: the number isn't there to find.
+        Assert.Empty(PageFindings(ChromePage((b, map) => b.AddStream("", map, filter: "/LZWDecode"))));
+    }
+
+    [Fact]
+    public void Damaged_font_map_is_left_out()
+    {
+        byte[] pdf = ChromePage((b, map) =>
+        {
+            byte[] data = Flate(map);
+            data.AsSpan(4, data.Length - 8).Fill(0xFF);
+            return AddRawStream(b, "/Filter /FlateDecode", data);
+        });
+        Assert.DoesNotContain("page 1", PageFindings(pdf));
+    }
+
+    /// <summary>The map with comment lines in front, to make it <paramref name="size"/> bytes.</summary>
+    private static byte[] Padded(byte[] map, int size)
+    {
+        byte[] padded = new byte[size];
+        padded.AsSpan().Fill((byte)'%');
+        for (int i = 1000; i < size - map.Length; i += 1000)
+        {
+            padded[i] = (byte)'\n';
+        }
+
+        padded[size - map.Length - 1] = (byte)'\n';
+        map.CopyTo(padded, size - map.Length);
+        return padded;
+    }
+
+    [Fact]
+    public void Large_font_map_is_read()
+    {
+        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, 300_000)))));
+    }
+
+    [Fact]
+    public void Font_map_up_to_the_limit_is_read()
+    {
+        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfFont.MaxCMap))),
+            () => new FileScanner { ExpansionLimit = 1_000_000 }));
+    }
+
+    [Fact]
+    public void Font_map_past_the_limit_is_left_out()
+    {
+        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfFont.MaxCMap + 1))),
+            () => new FileScanner { ExpansionLimit = 1_000_000 }));
+        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => AddRawStream(b, "/Filter /FlateDecode", RawDeflate(Padded(map, PdfFont.MaxCMap + 1)))),
+            () => new FileScanner { ExpansionLimit = 1_000_000 }));
+    }
+
+    [Fact]
+    public void Uncompressed_font_map_past_the_limit_is_left_out()
+    {
+        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfFont.MaxCMap + 1), filter: null))));
+    }
+
+    [Theory]
     [InlineData("%PDF-1.4\n")]
     [InlineData("%PDF-1.4\n1 0 obj\n<</Type /Catalog /Pages 1 0 R>>\nendobj\n")] // a page tree that loops
     [InlineData("%PDF-1.4\n1 0 obj\n<</Length 999999>>\nstream\nabc")] // cut short

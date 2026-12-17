@@ -122,7 +122,10 @@ internal sealed class PdfBuilder
     /// A composite font like the ones Chrome writes: Identity-H codes that are glyph numbers (here the character minus
     /// 29, as in Chrome's Times subset), a /ToUnicode map back to the characters, and widths for each glyph.
     /// </summary>
-    public int ChromeStyleFont(string characters)
+    public int ChromeStyleFont(string characters) => ChromeStyleFont(characters, map => AddStream("", map));
+
+    /// <summary>As <see cref="ChromeStyleFont(string)"/>, with <paramref name="addMap"/> adding the map's stream.</summary>
+    public int ChromeStyleFont(string characters, Func<byte[], int> addMap)
     {
         var map = new StringBuilder("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
         map.Append(CultureInfo.InvariantCulture, $"{characters.Length} beginbfchar\n");
@@ -132,7 +135,7 @@ internal sealed class PdfBuilder
         }
 
         map.Append("endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
-        int toUnicode = AddStream("", Latin1(map.ToString()));
+        int toUnicode = addMap(Latin1(map.ToString()));
         string widths = string.Join(" ", characters.Select(c => $"{c - 29} [{(c == ' ' ? 250 : 500)}]"));
         int cid = Add($"<</Type /Font /Subtype /CIDFontType2 /BaseFont /AAAAAA+TimesNewRomanPSMT /CIDSystemInfo <</Registry (Adobe) /Ordering (Identity) /Supplement 0>> /DW 0 /W [{widths}]>>");
         return Add($"<</Type /Font /Subtype /Type0 /BaseFont /AAAAAA+TimesNewRomanPSMT /Encoding /Identity-H /DescendantFonts [{cid} 0 R] /ToUnicode {toUnicode} 0 R>>");

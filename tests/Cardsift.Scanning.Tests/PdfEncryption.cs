@@ -79,10 +79,10 @@ internal sealed class PdfEncryption
             $"/Filter /Standard /V 5 /R 6 /Length 256 /CF <</StdCF <</CFM /AESV3 /AuthEvent /DocOpen /Length 32>>>> /StmF /StdCF /StrF /StdCF /P -1028 /O <{filler}> /U <{Convert.ToHexString(u)}> /OE <{filler[..64]}> /UE <{Convert.ToHexString(ue)}> /Perms <{filler[..32]}>");
     }
 
-    /// <summary>Encrypts a string or a stream's data for object <paramref name="number"/>, generation 0.</summary>
-    public byte[] Encrypt(int number, byte[] data)
+    /// <summary>Encrypts a string or a stream's data for object <paramref name="number"/>.</summary>
+    public byte[] Encrypt(int number, byte[] data, int generation = 0)
     {
-        byte[] key = _aes256 ? _key : ObjectKey(number);
+        byte[] key = _aes256 ? _key : ObjectKey(number, generation);
         if (!_aes)
         {
             byte[] copy = (byte[])data.Clone();
@@ -107,9 +107,10 @@ internal sealed class PdfEncryption
         return [.. PdfBuilder.Latin1($"<<{dict} {f}/Length {body.Length.ToString(CultureInfo.InvariantCulture)}>>\nstream\n"), .. body, .. PdfBuilder.Latin1("\nendstream")];
     }
 
-    private byte[] ObjectKey(int number)
+    private byte[] ObjectKey(int number, int generation)
     {
-        byte[] input = [.. _key, (byte)number, (byte)(number >> 8), (byte)(number >> 16), 0, 0, .. _aes ? "sAlT"u8.ToArray() : []];
+        byte[] input = [.. _key, (byte)number, (byte)(number >> 8), (byte)(number >> 16), (byte)generation, (byte)(generation >> 8),
+            .. _aes ? "sAlT"u8.ToArray() : []];
         return MD5.HashData(input)[..Math.Min(_key.Length + 5, 16)];
     }
 

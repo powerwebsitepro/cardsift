@@ -78,9 +78,18 @@ internal sealed class PdfSecurity : IDisposable
             case 4 or 5:
             {
                 PdfDict? filters = doc.Dict(enc["CF"]);
-                if (!TryFilter(doc, filters, enc["StmF"], ref bits, out streams)
-                    || !TryFilter(doc, filters, enc["StrF"], ref bits, out strings)
-                    || !TryFilter(doc, filters, enc["EFF"] ?? enc["StmF"], ref bits, out files))
+                // One check each, not joined with ||: mutation testing can't compile a joined one with its "out" values.
+                if (!TryFilter(doc, filters, enc["StmF"], ref bits, out streams))
+                {
+                    return null;
+                }
+
+                if (!TryFilter(doc, filters, enc["StrF"], ref bits, out strings))
+                {
+                    return null;
+                }
+
+                if (!TryFilter(doc, filters, enc["EFF"] ?? enc["StmF"], ref bits, out files))
                 {
                     return null;
                 }

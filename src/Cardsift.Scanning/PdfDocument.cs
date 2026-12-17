@@ -142,7 +142,7 @@ internal static class PdfParser
                 }
 
                 var array = new PdfArray();
-                while (true)
+                for (;;) // not while (true), which mutation testing turns into a fall-through it can't compile
                 {
                     PdfTokenKind k = lex.Next();
                     if (k is PdfTokenKind.End or PdfTokenKind.ArrayEnd)
@@ -175,7 +175,7 @@ internal static class PdfParser
                 }
 
                 var dict = new PdfDict();
-                while (true)
+                for (;;)
                 {
                     PdfTokenKind k = lex.Next();
                     if (k is PdfTokenKind.End or PdfTokenKind.DictEnd)
@@ -277,7 +277,12 @@ internal sealed class PdfDocument
             i += p;
             int after = i + 3;
             p = after;
-            if ((after < file.Length && PdfLexer.IsRegular(file[after])) || !TryReadHeader(file, i, out int number, out int generation, out int start))
+            if (after < file.Length && PdfLexer.IsRegular(file[after]))
+            {
+                continue;
+            }
+
+            if (!TryReadHeader(file, i, out int number, out int generation, out int start))
             {
                 continue;
             }
@@ -288,16 +293,7 @@ internal sealed class PdfDocument
             }
 
             var lex = new PdfLexer(file, after);
-            PdfValue? value;
-            try
-            {
-                value = PdfParser.Parse(ref lex);
-            }
-            catch (InvalidDataException)
-            {
-                continue;
-            }
-
+            PdfValue? value = ParseObject(ref lex); // not "is not { } value", which mutation testing can't compile
             if (value is null)
             {
                 continue;
@@ -319,6 +315,19 @@ internal sealed class PdfDocument
         doc.Encrypted = doc._trailers.Exists(t => t.Items.ContainsKey("Encrypt"))
             || doc.Streams.Exists(s => s.Dict.Items.ContainsKey("Encrypt") && doc.NameOf(s.Dict["Type"]) == "XRef");
         return doc;
+    }
+
+    /// <summary>The object after <c>N G obj</c>; <see langword="null"/> if there's none or it's nested too deep.</summary>
+    private static PdfValue? ParseObject(ref PdfLexer lex)
+    {
+        try
+        {
+            return PdfParser.Parse(ref lex);
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Reads <c>N G</c> backwards from the <c>obj</c> keyword at <paramref name="i"/>.</summary>

@@ -247,8 +247,7 @@ internal sealed class PdfTextExtractor(PdfDocument doc, Func<PdfDict, PdfFont> f
                     continue;
             }
 
-            ReadOnlySpan<byte> word = lex.Token;
-            if (word.Length > 3 || !Operators.TryGetValue(Key(word), out Op op))
+            if (!TryOperator(lex.Token, out Op op))
             {
                 _operands.Clear();
                 continue;
@@ -588,6 +587,12 @@ internal sealed class PdfTextExtractor(PdfDocument doc, Func<PdfDict, PdfFont> f
 
     private Operand? Last(OperandKind a, OperandKind b) =>
         _operands.Count > 0 && (_operands[^1].Kind == a || _operands[^1].Kind == b) ? _operands[^1] : null;
+
+    private static bool TryOperator(ReadOnlySpan<byte> word, out Op op)
+    {
+        op = default;
+        return word.Length <= 3 && Operators.TryGetValue(Key(word), out op);
+    }
 
     private static int Key(ReadOnlySpan<byte> word)
     {
