@@ -312,6 +312,8 @@ public static class Scanner
         {
             result.ArchivesOpened += 1 + outcome.NestedArchives;
             result.ArchiveEntriesScanned += outcome.ArchiveEntries;
+            result.PdfsOpened += outcome.PdfsInside;
+            result.PdfPagesScanned += outcome.PdfPages;
         }
 
         if (outcome.IsPdf)
@@ -329,7 +331,7 @@ public static class Scanner
 
         if (outcome.NestedNotLocked > 0)
         {
-            log.Write($"{outcome.NestedNotLocked} archive(s) or PDF part(s) inside {path} not opened: Windows wouldn't lock memory for them (listed as containers).");
+            log.Write($"{outcome.NestedNotLocked} archive(s), PDF(s) or PDF part(s) inside {path} not opened: Windows wouldn't lock memory for them (listed as containers).");
         }
 
         result.BytesScanned += outcome.Bytes;
