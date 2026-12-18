@@ -21,6 +21,8 @@ namespace Cardsift.Scanning;
 /// <para>An encrypted PDF that opens without a password is decrypted in place first (<see cref="PdfSecurity"/>); one
 /// that needs a password is read raw only and listed as <c>encrypted</c>. A larger PDF, or one Windows won't lock memory
 /// for, is read raw and listed as a container, as before.</para>
+/// <para>A PDF in a ZIP or gzip file is copied into a locked buffer of its own and read the same way, its pages' and
+/// streams' entries with the PDF's entry in front (<c>docs/a.pdf &gt; page 3</c>). A PDF inside a PDF is read raw.</para>
 /// </remarks>
 internal sealed partial class FileScanner
 {
@@ -41,9 +43,18 @@ internal sealed partial class FileScanner
     // How many annotations on one page have their appearance read; the rest are read in the third pass.
     private const int MaxAnnotationsPerPage = 2000;
 
+    // Per file on disk: PDFs opened (more than one in an archive) and their pages read.
+    private long _pdfsOpened;
     private long _pdfPages;
+
+    // Per PDF: whether it was opened, its entry in an archive, the depth of that archive, and the page or stream read.
     private bool _pdfOpened;
+    private string? _pdfName;
+    private int _pdfDepth;
     private string? _pdfEntry;
+
+    // While a PDF is read: a PDF in it (attached, or in a ZIP attached to it) is scanned raw.
+    private bool _inPdf;
     private string? _pdfDamagedFirst;
     private readonly HashSet<string> _pdfDamaged = [];
     private string? _pdfUnsupportedFirst;
@@ -91,32 +102,105 @@ internal sealed partial class FileScanner
             stream.Position = 0;
             stream.ReadExactly(file);
             StartArchive(length);
-            _pdfPages = 0;
-            _pdfCopied = 0;
-            _pdfOpened = true;
-            _pdfDamaged.Clear();
-            _pdfUnsupported.Clear();
-            _pdfDamagedFirst = _pdfUnsupportedFirst = _pdfContainerListed = null;
-
-            try
-            {
-                using var arenas = new PdfArenas(PdfTextExtractor.MaxFormDepth + 1, PdfContentLimit, CreateLockedBuffer);
-                ReadPdfParts(file, arenas, onEvent, pause, cancellation);
-            }
-            catch (PdfTooLargeException)
+            if (!ReadPdfFile(file, null, 0, onEvent, pause, cancellation))
             {
                 onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
             }
-            finally
-            {
-                _pdfEntry = null;
-            }
 
-            ListPdfProblems(onEvent);
-            return new FileScanResult(FileOutcome.Scanned, length + _expanded - _pdfCopied, IsPdf: _pdfOpened, PdfPages: _pdfPages,
+            return new FileScanResult(FileOutcome.Scanned, length + _expanded - _pdfCopied, IsPdf: _pdfsOpened > 0, PdfPages: _pdfPages,
                 ArchiveEntries: _entries, NestedArchives: _nestedOpened, NestedNotLocked: _nestedNotLocked);
         }
     }
+
+    /// <summary>
+    /// Reads the PDF entry <paramref name="name"/> (<see langword="null"/> in a gzip file on disk) whose first
+    /// <paramref name="n"/> bytes are in the read buffer and the rest in <paramref name="data"/>, like a PDF on disk.
+    /// Returns <see langword="null"/> when it's larger than <see cref="PdfLimit"/> or Windows won't lock memory for it:
+    /// it's then listed as a container, what was read so far has been scanned raw, and the caller scans the rest raw.
+    /// </summary>
+    private EntryOutcome? ReadInnerPdf(Stream data, int n, string? name, int depth, long sizeHint, Action<FileEvent> onEvent,
+        ScanPause? pause, CancellationToken cancellation)
+    {
+        using var copy = new EntryCopy();
+        CopyOutcome copied;
+        bool damaged = false;
+        try
+        {
+            copied = CopyEntry(data, n, sizeHint, PdfLimit, copy, pause, cancellation);
+        }
+        catch (InvalidDataException)
+        {
+            // Corrupt compressed data: the part before it is read, as for any other entry. A failed read may have
+            // written past what was copied; that part of the locked buffer is cleared with the rest of it.
+            copied = CopyOutcome.Copied;
+            damaged = true;
+        }
+
+        switch (copied)
+        {
+            case CopyOutcome.TooLarge:
+                return EntryOutcome.TooLarge;
+            case CopyOutcome.NotLocked:
+                _nestedNotLocked++;
+                goto case CopyOutcome.OverLimit;
+            case CopyOutcome.OverLimit:
+                onEvent(FileEvent.NotScanned(name, NotScannedReason.Container));
+                FeedPdf(copy.Data, name, onEvent, pause, cancellation);
+                FeedPdf(_buffer.AsSpan(0, copy.Pending), name, onEvent, pause, cancellation);
+                return null;
+        }
+
+        if (!ReadPdfFile(copy.Data, name, depth, onEvent, pause, cancellation))
+        {
+            return EntryOutcome.TooLarge;
+        }
+
+        return damaged ? EntryOutcome.Damaged : EntryOutcome.Read;
+    }
+
+    /// <summary>
+    /// Reads the PDF in <paramref name="file"/>, a locked copy: <paramref name="name"/> is its entry in an archive, put
+    /// in front of the entries of its pages and streams (<see langword="null"/> on disk), and <paramref name="depth"/>
+    /// the depth of that archive, so a ZIP attached to it is opened only where one in the archive would be. Returns
+    /// false when its streams expand past the expansion limit.
+    /// </summary>
+    private bool ReadPdfFile(ArraySegment<byte> file, string? name, int depth, Action<FileEvent> onEvent, ScanPause? pause,
+        CancellationToken cancellation)
+    {
+        _pdfName = name;
+        _pdfDepth = depth;
+        _inPdf = true;
+        _pdfOpened = true;
+        _pdfDamaged.Clear();
+        _pdfUnsupported.Clear();
+        _pdfDamagedFirst = _pdfUnsupportedFirst = _pdfContainerListed = null;
+        bool fits = true;
+        try
+        {
+            using var arenas = new PdfArenas(PdfTextExtractor.MaxFormDepth + 1, PdfContentLimit, CreateLockedBuffer);
+            ReadPdfParts(file, arenas, onEvent, pause, cancellation);
+        }
+        catch (PdfTooLargeException)
+        {
+            fits = false;
+        }
+        finally
+        {
+            _pdfEntry = null;
+            _inPdf = false;
+        }
+
+        ListPdfProblems(onEvent);
+        if (_pdfOpened)
+        {
+            _pdfsOpened++;
+        }
+
+        return fits;
+    }
+
+    /// <summary>The entry of a page or stream of the PDF being read: <c>page 3</c>, or <c>docs/a.pdf &gt; page 3</c> in an archive.</summary>
+    private string PdfPart(string part) => _pdfName is null ? part : $"{_pdfName} > {part}";
 
     private void ReadPdfParts(ArraySegment<byte> file, PdfArenas arenas, Action<FileEvent> onEvent, ScanPause? pause,
         CancellationToken cancellation)
@@ -165,7 +249,7 @@ internal sealed partial class FileScanner
                 throw;
             }
 
-            onEvent(FileEvent.NotScanned(null, NotScannedReason.Damaged));
+            onEvent(FileEvent.NotScanned(_pdfName, NotScannedReason.Damaged));
             return;
         }
 
@@ -175,7 +259,7 @@ internal sealed partial class FileScanner
         if (needsPassword)
         {
             // Read raw only, outside the fallback above: a problem while reporting doesn't rescan it.
-            onEvent(FileEvent.NotScanned(null, NotScannedReason.Encrypted));
+            onEvent(FileEvent.NotScanned(_pdfName, NotScannedReason.Encrypted));
             _pdfOpened = false; // listed as encrypted instead
             return;
         }
@@ -221,7 +305,7 @@ internal sealed partial class FileScanner
         for (int i = 0; i < pages.Count; i++)
         {
             PdfPage page = pages[i];
-            _pdfEntry = "page " + (i + 1).ToString(CultureInfo.InvariantCulture);
+            _pdfEntry = PdfPart("page " + (i + 1).ToString(CultureInfo.InvariantCulture));
             _session.Reset();
             _findings.Clear();
             sink.Reset();
@@ -276,10 +360,10 @@ internal sealed partial class FileScanner
                 continue;
             }
 
-            string name = "object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture);
+            string name = PdfPart("object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture));
             using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
             using Stream data = filter == PdfFilter.None ? input : Decompressor(input, file.AsSpan(s.Start, s.Length));
-            switch (ReadEntry(data, name, 0, 0, onEvent, pause, cancellation))
+            switch (ReadEntry(data, name, _pdfDepth, 0, onEvent, pause, cancellation))
             {
                 case EntryOutcome.Damaged:
                     _pdfDamagedFirst ??= name;
@@ -317,7 +401,7 @@ internal sealed partial class FileScanner
             else if (outcome == PdfDecode.Unsupported)
             {
                 // Read in no pass: listed under its own entry.
-                _pdfEntry = "object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture);
+                _pdfEntry = PdfPart("object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture));
                 PdfContentOutcome(outcome, onEvent);
                 _pdfEntry = null;
             }
@@ -333,7 +417,7 @@ internal sealed partial class FileScanner
                 if (!listed)
                 {
                     listed = true;
-                    onEvent(FileEvent.NotScanned(null, NotScannedReason.Container));
+                    onEvent(FileEvent.NotScanned(_pdfName, NotScannedReason.Container));
                 }
             }
 
@@ -464,26 +548,26 @@ internal sealed partial class FileScanner
                 continue;
             }
 
-            FeedPdf(file.AsSpan(pos, Math.Max(start - pos, 0)), onEvent, pause, cancellation);
+            FeedPdf(file.AsSpan(pos, Math.Max(start - pos, 0)), _pdfName, onEvent, pause, cancellation);
             for (int left = end - Math.Max(start, pos); left > 0; left -= Blank.Length)
             {
-                FeedPdf(Blank.AsSpan(0, Math.Min(left, Blank.Length)), onEvent, pause, cancellation);
+                FeedPdf(Blank.AsSpan(0, Math.Min(left, Blank.Length)), _pdfName, onEvent, pause, cancellation);
             }
 
             pos = end;
         }
 
-        FeedPdf(file.AsSpan(pos), onEvent, pause, cancellation);
+        FeedPdf(file.AsSpan(pos), _pdfName, onEvent, pause, cancellation);
         _session.Complete(_findings);
-        Emit(onEvent, null);
+        Emit(onEvent, _pdfName);
     }
 
-    private void FeedPdf(ReadOnlySpan<byte> data, Action<FileEvent> onEvent, ScanPause? pause, CancellationToken cancellation)
+    private void FeedPdf(ReadOnlySpan<byte> data, string? entry, Action<FileEvent> onEvent, ScanPause? pause, CancellationToken cancellation)
     {
         for (int i = 0; i < data.Length; i += BufferSize)
         {
             _session.Feed(data.Slice(i, Math.Min(BufferSize, data.Length - i)), _findings);
-            Emit(onEvent, null);
+            Emit(onEvent, entry);
             cancellation.ThrowIfCancellationRequested();
             pause?.WaitWhilePaused(cancellation);
         }

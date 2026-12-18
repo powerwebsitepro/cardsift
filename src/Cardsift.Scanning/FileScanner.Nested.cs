@@ -2,7 +2,7 @@ using System.IO.Compression;
 
 namespace Cardsift.Scanning;
 
-/// <summary>Opening a ZIP or gzip file inside a ZIP or gzip file, one level deep.</summary>
+/// <summary>Opening a ZIP or gzip file inside a ZIP or gzip file, one level deep, and copying an entry into locked memory.</summary>
 /// <remarks>
 /// <para>.NET can only open a ZIP from a stream it can seek in, and a ZIP entry's stream can't seek, even when it's
 /// stored uncompressed. So a ZIP inside is first decompressed into a <see cref="LockedBuffer"/> of its own (locked in
@@ -31,76 +31,20 @@ internal sealed partial class FileScanner
     private EntryOutcome ReadInnerZip(Stream data, int n, string? name, long sizeHint, Action<FileEvent> onEvent,
         ScanPause? pause, CancellationToken cancellation)
     {
-        int limit = NestedArchiveLimit;
-        if (n > limit)
+        using var copy = new EntryCopy();
+        switch (CopyEntry(data, n, sizeHint, NestedArchiveLimit, copy, pause, cancellation))
         {
-            onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
-            return EntryOutcome.Skipped;
+            case CopyOutcome.OverLimit:
+                onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
+                return EntryOutcome.Skipped;
+            case CopyOutcome.NotLocked:
+                return NotLocked(name, onEvent);
+            case CopyOutcome.TooLarge:
+                return EntryOutcome.TooLarge;
         }
 
-        int capacity = (int)Math.Clamp(sizeHint > 0 ? sizeHint : 2L * n, n, limit);
-        LockedBuffer? first = CreateLockedBuffer(capacity);
-        if (first is null)
-        {
-            return NotLocked(name, onEvent);
-        }
-
-        using var copy = new GrowingBuffer(first, CreateLockedBuffer);
-        _buffer.AsSpan(0, n).CopyTo(copy.Current.Segment);
-        int length = n;
-        while (true)
-        {
-            ArraySegment<byte> target = copy.Current.Segment;
-            int read;
-            if (length < target.Count)
-            {
-                read = data.Read(target.Array!, target.Offset + length, target.Count - length);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                if (_expanded + read > _budget)
-                {
-                    return EntryOutcome.TooLarge;
-                }
-            }
-            else
-            {
-                // Full: more data means a bigger buffer, up to the limit.
-                read = data.Read(_storage, _buffer.Offset, _buffer.Count);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                if (_expanded + read > _budget)
-                {
-                    return EntryOutcome.TooLarge;
-                }
-
-                if ((long)length + read > limit)
-                {
-                    onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
-                    return EntryOutcome.Skipped;
-                }
-
-                if (!copy.TryGrow((int)Math.Min(limit, Math.Max(2L * target.Count, (long)length + read)), length))
-                {
-                    return NotLocked(name, onEvent);
-                }
-
-                _buffer.AsSpan(0, read).CopyTo(copy.Current.Segment.AsSpan(length));
-            }
-
-            _expanded += read;
-            length += read;
-            cancellation.ThrowIfCancellationRequested();
-            pause?.WaitWhilePaused(cancellation);
-        }
-
-        ArraySegment<byte> zip = copy.Current.Segment;
-        using var memory = new MemoryStream(zip.Array!, zip.Offset, length, writable: false);
+        ArraySegment<byte> zip = copy.Data;
+        using var memory = new MemoryStream(zip.Array!, zip.Offset, zip.Count, writable: false);
         switch (ReadZipEntries(memory, name, 1, onEvent, pause, cancellation))
         {
             case ArchiveOutcome.Damaged:
@@ -140,6 +84,106 @@ internal sealed partial class FileScanner
 
             return outcome;
         }
+    }
+
+    private enum CopyOutcome
+    {
+        Copied,
+
+        /// <summary>Larger than the limit; nothing more is read.</summary>
+        OverLimit,
+
+        /// <summary>Windows wouldn't lock a buffer for it; nothing more is read.</summary>
+        NotLocked,
+
+        /// <summary>Past the expansion limit of the file on disk.</summary>
+        TooLarge,
+    }
+
+    /// <summary>
+    /// Copies the entry whose first <paramref name="n"/> bytes are in the read buffer and the rest in
+    /// <paramref name="data"/> into a locked buffer of its own, up to <paramref name="limit"/> bytes. Every byte read
+    /// counts against the expansion limit. When it stops part way (<see cref="CopyOutcome.OverLimit"/> or
+    /// <see cref="CopyOutcome.NotLocked"/>), <paramref name="copy"/> holds the start of the entry and the read buffer
+    /// the next <see cref="EntryCopy.Pending"/> bytes.
+    /// </summary>
+    private CopyOutcome CopyEntry(Stream data, int n, long sizeHint, int limit, EntryCopy copy, ScanPause? pause,
+        CancellationToken cancellation)
+    {
+        copy.Pending = n;
+        if (n > limit)
+        {
+            return CopyOutcome.OverLimit;
+        }
+
+        LockedBuffer? first = CreateLockedBuffer((int)Math.Clamp(sizeHint > 0 ? sizeHint : 2L * n, n, limit));
+        if (first is null)
+        {
+            return CopyOutcome.NotLocked;
+        }
+
+        var buffer = new GrowingBuffer(first, CreateLockedBuffer);
+        copy.Buffer = buffer;
+        _buffer.AsSpan(0, n).CopyTo(first.Segment);
+        copy.Length = n;
+        copy.Pending = 0;
+        while (true)
+        {
+            ArraySegment<byte> target = buffer.Current.Segment;
+            bool room = copy.Length < target.Count;
+
+            // Full: more data means a bigger buffer, up to the limit, so it's read into the read buffer first.
+            int read = room
+                ? data.Read(target.Array!, target.Offset + copy.Length, target.Count - copy.Length)
+                : data.Read(_storage, _buffer.Offset, _buffer.Count);
+            if (read == 0)
+            {
+                return CopyOutcome.Copied;
+            }
+
+            if (_expanded + read > _budget)
+            {
+                return CopyOutcome.TooLarge;
+            }
+
+            _expanded += read;
+            if (!room)
+            {
+                copy.Pending = read;
+                if ((long)copy.Length + read > limit)
+                {
+                    return CopyOutcome.OverLimit;
+                }
+
+                if (!buffer.TryGrow((int)Math.Min(limit, Math.Max(2L * target.Count, (long)copy.Length + read)), copy.Length))
+                {
+                    return CopyOutcome.NotLocked;
+                }
+
+                _buffer.AsSpan(0, read).CopyTo(buffer.Current.Segment.AsSpan(copy.Length));
+                copy.Pending = 0;
+            }
+
+            copy.Length += read;
+            cancellation.ThrowIfCancellationRequested();
+            pause?.WaitWhilePaused(cancellation);
+        }
+    }
+
+    /// <summary>An entry copied into locked memory by <see cref="CopyEntry"/>; cleared and freed when disposed.</summary>
+    private sealed class EntryCopy : IDisposable
+    {
+        public GrowingBuffer? Buffer { get; set; }
+
+        /// <summary>How many bytes of the entry are in <see cref="Buffer"/>.</summary>
+        public int Length { get; set; }
+
+        /// <summary>How many bytes read after those are still in the read buffer, when the copy stopped part way.</summary>
+        public int Pending { get; set; }
+
+        public ArraySegment<byte> Data => Buffer is null ? default : Buffer.Current.Segment[..Length];
+
+        public void Dispose() => Buffer?.Dispose();
     }
 
     private EntryOutcome NotLocked(string? name, Action<FileEvent> onEvent)

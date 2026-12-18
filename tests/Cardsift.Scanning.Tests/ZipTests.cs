@@ -266,15 +266,17 @@ public class ZipTests
     }
 
     [Fact]
-    public void Pdf_inside_a_zip_is_scanned_raw_and_listed_like_on_disk()
+    public void Pdf_inside_a_zip_is_opened_like_on_disk()
     {
+        // No pages: the raw pass finds the number. See PdfInArchiveTests for the rest.
         using var t = new TempFolder();
         t.WriteBytes("a.zip", Zip(("statement.pdf", Text($"%PDF-1.4\n(card {TestCards.GeneratedVisa})"), true)));
         ScanResult r = Run(t);
-        Assert.Equal(1, r.Findings);
-        Assert.Equal(1, r.Containers);
+        Assert.Equal("statement.pdf", Assert.Single(Records(r, "finding")).GetProperty("entry").GetString());
+        Assert.Equal(0, r.Containers);
         Assert.Equal(1, r.ArchiveEntriesScanned);
-        Assert.Equal("statement.pdf", Assert.Single(Records(r, "not_scanned")).GetProperty("entry").GetString());
+        Assert.Equal(1, r.PdfsOpened);
+        Assert.Empty(Records(r, "not_scanned"));
     }
 
     [Fact]
