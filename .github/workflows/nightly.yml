@@ -105,7 +105,8 @@ jobs:
     name: Mutation testing (scanner)
     # Cardsift.Scanning is Windows-only (file system, ACLs, Windows APIs).
     runs-on: windows-latest
-    timeout-minutes: 90
+    # The PDF reader more than doubled the mutants; a full run now takes about 90 minutes.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
