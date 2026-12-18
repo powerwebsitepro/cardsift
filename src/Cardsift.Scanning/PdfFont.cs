@@ -364,7 +364,8 @@ internal sealed class PdfFont
         List<PdfValue> items = w.Items;
         for (int i = 0; i + 1 < items.Count;)
         {
-            if (doc.NumberOf(items[i]) is not double first || first < 0)
+            double first = doc.NumberOf(items[i]) ?? -1;
+            if (first < 0)
             {
                 i++;
                 continue;
