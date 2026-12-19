@@ -15,9 +15,6 @@ namespace Cardsift.Scanning;
 /// </remarks>
 internal sealed class PdfFont
 {
-    /// <summary>The largest CMap that's read.</summary>
-    public const int MaxCMap = 4 << 20;
-
     private static readonly string[] AsciiGlyphNames =
     [
         "space", "exclam", "quotedbl", "numbersign", "dollar", "percent", "ampersand", "quotesingle", "parenleft",
@@ -34,11 +31,12 @@ internal sealed class PdfFont
         null, "‘", "’", "“", "”", "•", "–", "—", "˜", "™", "š", "›", "œ", null, "ž", "Ÿ",
     ];
 
-    private readonly List<(int Bytes, uint Low, uint High)> _codespace = [];
-    private readonly Dictionary<uint, string> _toUnicode = [];
-    private readonly List<(uint Low, uint High, string? Start, string[]? List)> _toUnicodeRanges = [];
     private readonly Dictionary<uint, double> _widths = [];
     private readonly List<(uint Low, uint High, double Width)> _widthRanges = [];
+
+    // Shared with the other fonts that use the same maps.
+    private List<(int Bytes, uint Low, uint High)> _codespace = [];
+    private PdfCMap? _toUnicode;
     private string?[]? _simple;
     private double _defaultWidth = 500;
 
@@ -92,26 +90,9 @@ internal sealed class PdfFont
     /// <summary>The text for <paramref name="code"/>; <see langword="null"/> when the font doesn't say.</summary>
     public string? Text(uint code)
     {
-        if (_toUnicode.TryGetValue(code, out string? s))
+        if (_toUnicode is not null && _toUnicode.TryGetText(code, out string? s))
         {
             return s;
-        }
-
-        foreach (var r in _toUnicodeRanges)
-        {
-            if (code < r.Low || code > r.High)
-            {
-                continue;
-            }
-
-            uint delta = code - r.Low;
-            if (r.List is { } list)
-            {
-                return delta < list.Length ? list[delta] : null;
-            }
-
-            string start = r.Start!;
-            return start.Length == 0 ? null : string.Concat(start.AsSpan(0, start.Length - 1), ((char)(start[^1] + delta)).ToString());
         }
 
         return _simple is { } table && code < 256 ? table[code] : null;
@@ -137,23 +118,23 @@ internal sealed class PdfFont
     }
 
     /// <summary>
-    /// Reads the font dictionary <paramref name="font"/>. <paramref name="decode"/> decodes a stream (a CMap) into
-    /// ordinary memory, or returns <see langword="null"/>.
+    /// Reads the font dictionary <paramref name="font"/>, with its CMaps from <paramref name="maps"/>.
     /// </summary>
-    public static PdfFont Load(PdfDocument doc, PdfDict font, Func<PdfStream, byte[]?> decode)
+    /// <remarks>
+    /// The code space is the one in <c>/Encoding</c>, or if that has none, in <c>/ToUnicode</c>, and only for a composite
+    /// font. A simple font's codes are always 1 byte, though Acrobat and InDesign write <c>&lt;0000&gt; &lt;FFFF&gt;</c> in
+    /// its <c>/ToUnicode</c> map. The text comes from <c>/ToUnicode</c> alone.
+    /// </remarks>
+    public static PdfFont Load(PdfDocument doc, PdfDict font, PdfCMaps maps)
     {
         string? subtype = doc.NameOf(font["Subtype"]);
         PdfFont f = new() { Composite = subtype == "Type0" };
         if (f.Composite)
         {
-            switch (doc.Resolve(font["Encoding"]))
+            // Otherwise Identity-H, Identity-V or another predefined CMap: 2-byte codes.
+            if (doc.Resolve(font["Encoding"]) is PdfStream encoding && maps.Get(encoding) is { } cmap)
             {
-                case PdfStream cmap when decode(cmap) is { } data:
-                    f.ReadCMap(data, codespaceOnly: true);
-                    Array.Clear(data);
-                    break;
-                default:
-                    break; // Identity-H, Identity-V and the predefined CMaps: 2-byte codes
+                f._codespace = cmap.Codespace;
             }
 
             PdfDict? cid = doc.Resolve(font["DescendantFonts"]) is PdfArray { Items.Count: > 0 } d ? doc.Dict(d.Items[0]) : null;
@@ -178,10 +159,13 @@ internal sealed class PdfFont
             }
         }
 
-        if (doc.Resolve(font["ToUnicode"]) is PdfStream toUnicode && decode(toUnicode) is { } map)
+        if (doc.Resolve(font["ToUnicode"]) is PdfStream toUnicode && maps.Get(toUnicode) is { } map)
         {
-            f.ReadCMap(map, codespaceOnly: false);
-            Array.Clear(map); // a damaged file could point it at other data
+            f._toUnicode = map;
+            if (f.Composite && f._codespace.Count == 0)
+            {
+                f._codespace = map.Codespace;
+            }
         }
 
         return f;
@@ -394,99 +378,4 @@ internal sealed class PdfFont
             }
         }
     }
-
-    /// <summary>
-    /// Reads a CMap (section 9.10.3 and Adobe technical note 5411): its code space, and unless
-    /// <paramref name="codespaceOnly"/>, its <c>bfchar</c> and <c>bfrange</c> mappings to Unicode.
-    /// </summary>
-    /// <remarks>
-    /// The code space is taken only for a composite font that doesn't have one yet. A simple font's codes are always
-    /// 1 byte, though Acrobat and InDesign write <c>&lt;0000&gt; &lt;FFFF&gt;</c> in its <c>/ToUnicode</c> map.
-    /// </remarks>
-    private void ReadCMap(byte[] data, bool codespaceOnly)
-    {
-        var lex = new PdfLexer(data);
-        var operands = new List<object?>();
-        bool haveCodespace = !Composite || _codespace.Count > 0;
-        while (lex.Next() != PdfTokenKind.End)
-        {
-            switch (lex.Kind)
-            {
-                case PdfTokenKind.HexString:
-                    operands.Add(PdfLexer.HexBytes(lex.Token));
-                    break;
-                case PdfTokenKind.ArrayStart:
-                {
-                    var list = new List<string>();
-                    while (lex.Next() is not (PdfTokenKind.End or PdfTokenKind.ArrayEnd))
-                    {
-                        list.Add(lex.Kind == PdfTokenKind.HexString ? Utf16(PdfLexer.HexBytes(lex.Token)) : "");
-                    }
-
-                    operands.Add(list.ToArray());
-                    break;
-                }
-
-                case PdfTokenKind.Keyword:
-                    if (lex.Token.SequenceEqual("endcodespacerange"u8) && !haveCodespace)
-                    {
-                        for (int i = 0; i + 1 < operands.Count; i += 2)
-                        {
-                            if (operands[i] is byte[] { Length: >= 1 and <= 4 } low && operands[i + 1] is byte[] high && high.Length == low.Length)
-                            {
-                                _codespace.Add((low.Length, Code(low), Code(high)));
-                            }
-                        }
-                    }
-                    else if (!codespaceOnly && lex.Token.SequenceEqual("endbfchar"u8))
-                    {
-                        for (int i = 0; i + 1 < operands.Count; i += 2)
-                        {
-                            if (operands[i] is byte[] { Length: >= 1 and <= 4 } src && operands[i + 1] is byte[] dst)
-                            {
-                                _toUnicode[Code(src)] = Utf16(dst);
-                            }
-                        }
-                    }
-                    else if (!codespaceOnly && lex.Token.SequenceEqual("endbfrange"u8))
-                    {
-                        for (int i = 0; i + 2 < operands.Count; i += 3)
-                        {
-                            if (operands[i] is byte[] { Length: >= 1 and <= 4 } low && operands[i + 1] is byte[] { Length: >= 1 and <= 4 } high
-                                && Code(high) >= Code(low))
-                            {
-                                switch (operands[i + 2])
-                                {
-                                    case byte[] dst:
-                                        _toUnicodeRanges.Add((Code(low), Code(high), Utf16(dst), null));
-                                        break;
-                                    case string[] list:
-                                        _toUnicodeRanges.Add((Code(low), Code(high), null, list));
-                                        break;
-                                }
-                            }
-                        }
-                    }
-
-                    operands.Clear();
-                    break;
-                default:
-                    operands.Add(null);
-                    break;
-            }
-        }
-    }
-
-    private static uint Code(byte[] bytes)
-    {
-        uint c = 0;
-        foreach (byte b in bytes)
-        {
-            c = (c << 8) | b;
-        }
-
-        return c;
-    }
-
-    private static string Utf16(byte[] bytes) => Encoding.BigEndianUnicode.GetString(bytes, 0, bytes.Length & ~1);
 }

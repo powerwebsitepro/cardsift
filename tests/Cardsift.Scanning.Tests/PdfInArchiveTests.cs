@@ -730,11 +730,8 @@ public class PdfInArchiveTests
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    /// <summary>
-    /// A PDF of <paramref name="pages"/> pages that each draw the same 60 KB form. Every page's own text has a number, as
-    /// does the form's, and a form no page draws.
-    /// </summary>
-    private static byte[] SameFormOnEveryPage(int pages, bool compressed, out int undrawn)
+    /// <summary>The content of a 60 KB form with <see cref="TestCards.GeneratedMastercard"/> in its text.</summary>
+    private static byte[] LargeForm()
     {
         var form = new StringBuilder($"BT /F1 12 Tf 72 700 Td ({TestCards.GeneratedMastercard}) Tj ET\n");
         for (int i = 0; form.Length < 60_000; i++)
@@ -742,10 +739,19 @@ public class PdfInArchiveTests
             form.Append($"{i * 7919 % 613} {i * 104729 % 797} l\n");
         }
 
+        return Latin1(form.ToString());
+    }
+
+    /// <summary>
+    /// A PDF of <paramref name="pages"/> pages that each draw the same 60 KB form. Every page's own text has a number, as
+    /// does the form's, and a form no page draws.
+    /// </summary>
+    private static byte[] SameFormOnEveryPage(int pages, bool compressed, out int undrawn)
+    {
         string? filter = compressed ? "/FlateDecode" : null;
         var b = new PdfBuilder();
         b.Helvetica();
-        int drawn = b.AddStream("/Type /XObject /Subtype /Form", Latin1(form.ToString()), filter);
+        int drawn = b.AddStream("/Type /XObject /Subtype /Form", LargeForm(), filter);
         var contents = new int[pages];
         for (int i = 0; i < pages; i++)
         {
@@ -816,6 +822,100 @@ public class PdfInArchiveTests
             Assert.Contains($"{Pdfs - 1}.pdf", cut);
             AssertCleared(scanner, buffers);
         }
+    }
+
+    // The expansion limit for the tests below, and so the limit on repeats: RepeatsBetween passes it.
+    private const long FewRepeats = 60;
+
+    private const string CardCharacters = "Card 0123456789";
+
+    /// <summary>A page's content: <paramref name="card"/> drawn with the Chrome-style font resource <paramref name="font"/>.</summary>
+    private static byte[] ChromeText(string font, string card) =>
+        Latin1(Encoding.Latin1.GetString(ChromeStyleContent($"Card {card}")).Replace("/F4 ", font + " ", StringComparison.Ordinal));
+
+    /// <summary>
+    /// A PDF whose first page has the content <paramref name="first"/> and the last one <paramref name="last"/>, with
+    /// 200 pages between them that draw <paramref name="form"/>, 60 KB long, and spend the limit on repeats.
+    /// </summary>
+    private static byte[] RepeatsBetween(PdfBuilder b, int form, string fonts, int first, int last)
+    {
+        int[] between = [.. Enumerable.Range(0, 200).Select(_ => b.AddStream("", Latin1("/X1 Do")))];
+        return b.Build(b.Pages($"<</Font <<{fonts}>> /XObject <</X1 {form} 0 R>>>>", [first, .. between, last]));
+    }
+
+    [Fact]
+    public void Font_map_two_fonts_share_is_read_after_another_pdf_spent_the_limit_on_repeats()
+    {
+        var b = new PdfBuilder();
+        int map = 0;
+        int f4 = b.ChromeStyleFont(CardCharacters, data => map = b.AddStream("", data));
+        int f5 = b.ChromeStyleFont(CardCharacters, _ => map);
+        byte[] statement = b.Build(b.Pages($"<</Font <</F4 {f4} 0 R /F5 {f5} 0 R>>>>",
+            b.AddStream("", ChromeText("/F4", TestCards.GeneratedMastercard)), b.AddStream("", ChromeText("/F5", TestCards.GeneratedVisa))));
+        List<FileEvent> events = Events(Zip(("repeats.pdf", SameFormOnEveryPage(200, true, out _), true), ("statement.pdf", statement, true)),
+            out _, expansion: FewRepeats);
+
+        FileEvent listed = Assert.Single(Skipped(events)); // not statement.pdf: nothing in it was left out
+        Assert.Equal("repeats.pdf", listed.Entry);
+        Assert.Equal(NotScannedReason.ArchiveTooLarge, listed.Reason);
+        Assert.Equal([("statement.pdf > page 1", "541234******1232"), ("statement.pdf > page 2", "400012******9017")],
+            Findings(events).Where(e => e.Entry!.StartsWith("statement", StringComparison.Ordinal)).Select(e => (e.Entry!, e.Finding!.MaskedPan)));
+    }
+
+    [Fact]
+    public void Font_map_two_fonts_share_is_read_after_its_own_pdf_spent_the_limit_on_repeats()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int map = 0;
+        int f4 = b.ChromeStyleFont(CardCharacters, data => map = b.AddStream("", data));
+        int f5 = b.ChromeStyleFont(CardCharacters, _ => map);
+        byte[] pdf = RepeatsBetween(b, b.AddStream("/Type /XObject /Subtype /Form", LargeForm()), $"/F1 1 0 R /F4 {f4} 0 R /F5 {f5} 0 R",
+            b.AddStream("", ChromeText("/F4", TestCards.Mastercard)), b.AddStream("", ChromeText("/F5", TestCards.GeneratedVisa)));
+        List<FileEvent> events = Events(Zip(("doc.pdf", pdf, true)), out _, expansion: FewRepeats);
+
+        Assert.Equal("doc.pdf", Assert.Single(Skipped(events)).Entry); // for the form's text on later pages
+        Assert.Contains(Findings(events), e => e.Entry == "doc.pdf > page 1" && e.Finding!.MaskedPan == "555555******4444");
+        Assert.Contains(Findings(events), e => e.Entry == "doc.pdf > page 202" && e.Finding!.MaskedPan == "400012******9017");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Font_map_that_was_drawn_as_a_form_is_read_past_the_limit_on_repeats(bool compressed)
+    {
+        // The form every page draws is also the map of the last page's font.
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int form = 0;
+        int f5 = b.ChromeStyleFont(CardCharacters, data =>
+            form = b.AddStream("/Type /XObject /Subtype /Form", [.. LargeForm(), .. data], compressed ? "/FlateDecode" : null));
+        byte[] pdf = RepeatsBetween(b, form, $"/F1 1 0 R /F5 {f5} 0 R",
+            b.AddStream("", Latin1("BT ET")), b.AddStream("", ChromeText("/F5", TestCards.GeneratedVisa)));
+        List<FileEvent> events = Events(Zip(("doc.pdf", pdf, true)), out _, expansion: FewRepeats);
+
+        Assert.Equal("doc.pdf", Assert.Single(Skipped(events)).Entry);
+        Assert.Contains(Findings(events), e => e.Entry == "doc.pdf > page 202" && e.Finding!.MaskedPan == "400012******9017");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Page_content_that_was_read_as_a_font_map_is_read_past_the_limit_on_repeats(bool compressed)
+    {
+        // The first page's font has the last page's content as its map.
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int content = 0;
+        int f4 = b.ChromeStyleFont(CardCharacters, data =>
+            content = b.AddStream("", [.. Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET\n"), .. data], compressed ? "/FlateDecode" : null));
+        byte[] pdf = RepeatsBetween(b, b.AddStream("/Type /XObject /Subtype /Form", LargeForm()), $"/F1 1 0 R /F4 {f4} 0 R",
+            b.AddStream("", ChromeText("/F4", TestCards.Mastercard)), content);
+        List<FileEvent> events = Events(Zip(("doc.pdf", pdf, true)), out _, expansion: FewRepeats);
+
+        Assert.Equal("doc.pdf", Assert.Single(Skipped(events)).Entry);
+        Assert.Contains(Findings(events), e => e.Entry == "doc.pdf > page 1" && e.Finding!.MaskedPan == "555555******4444");
+        Assert.Contains(Findings(events), e => e.Entry == "doc.pdf > page 202" && e.Finding!.MaskedPan == "400012******9017");
     }
 
     [Fact]

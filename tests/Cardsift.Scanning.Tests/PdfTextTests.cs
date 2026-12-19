@@ -38,7 +38,7 @@ public class PdfTextTests
             var buffer = new byte[BufferSize];
             var text = new StringBuilder();
             var sink = new PdfTextSink(buffer, n => text.Append(Encoding.UTF8.GetString(buffer, 0, n)));
-            var extractor = new PdfTextExtractor(doc, d => PdfFont.Load(doc, d, s => file.AsSpan(s.Start, s.Length).ToArray()), sink,
+            var extractor = new PdfTextExtractor(doc, d => PdfFont.Load(doc, d, new PdfCMaps(s => file.AsSpan(s.Start, s.Length).ToArray())), sink,
                 (s, depth) =>
                 {
                     FormDepths.Add(depth);
@@ -411,7 +411,7 @@ public class PdfTextTests
         byte[] file = page.Builder.Build(res);
         var doc = PdfDocument.Load(file, CancellationToken.None);
         var sink = new PdfTextSink(new byte[64], _ => { });
-        var extractor = new PdfTextExtractor(doc, d => PdfFont.Load(doc, d, _ => null), sink, (_, _) => Memory<byte>.Empty);
+        var extractor = new PdfTextExtractor(doc, d => PdfFont.Load(doc, d, new PdfCMaps(_ => null)), sink, (_, _) => Memory<byte>.Empty);
         byte[] content = Latin1("BT /F1 10 Tf (12) Tj <3334> Tj [(56)] TJ ET");
         extractor.Run(content, doc.Dict(new PdfRef(res)), PdfMatrix.Identity);
         Assert.Equal("BT /F1 10 Tf (\0\0) Tj <\0\0\0\0> Tj [(\0\0)] TJ ET", Encoding.Latin1.GetString(content));
@@ -563,7 +563,7 @@ public class PdfTextTests
         int res = b.Add("<</Font <</F1 1 0 R>>>>");
         byte[] file = b.Build(res);
         var doc = PdfDocument.Load(file, CancellationToken.None);
-        var extractor = new PdfTextExtractor(doc, d => PdfFont.Load(doc, d, _ => null), sink, (_, _) => Memory<byte>.Empty);
+        var extractor = new PdfTextExtractor(doc, d => PdfFont.Load(doc, d, new PdfCMaps(_ => null)), sink, (_, _) => Memory<byte>.Empty);
         PdfDict resources = doc.Dict(new PdfRef(res))!;
 
         extractor.Run(Latin1("BT /F1 10 Tf (ab) Tj ET"), resources, PdfMatrix.Identity);

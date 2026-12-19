@@ -645,25 +645,70 @@ public class PdfTests
         Assert.Contains(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
     }
 
-    [Fact]
-    public void Font_maps_count_toward_the_expansion_limit()
+    /// <summary>A page with 50 fonts, whose maps <paramref name="addMap"/> adds (it's called with 0 to 49).</summary>
+    private static byte[] FiftyFonts(Func<PdfBuilder, int, int> addMap)
     {
-        // 50 fonts share one CMap that decodes to 100 KB: each decodes it again, 5 MB in all, past a 1 MB limit.
         var b = new PdfBuilder();
-        int cmap = b.AddStream("", Latin1(new string(' ', 100_000)));
         var fonts = new StringBuilder();
         var text = new StringBuilder("BT ");
         for (int i = 0; i < 50; i++)
         {
-            int f = b.Add($"<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {cmap} 0 R>>");
+            int f = b.Add($"<</Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {addMap(b, i)} 0 R>>");
             fonts.Append($"/F{i} {f} 0 R ");
             text.Append($"/F{i} 12 Tf (x) Tj ");
         }
 
         int c = b.AddStream("", Latin1(text + "ET"));
-        byte[] pdf = b.Build(b.Pages($"<</Font <<{fonts}>>>>", c));
-        List<FileEvent> events = Events(pdf, () => new FileScanner { ExpansionLimit = 1_000_000 / pdf.Length });
+        return b.Build(b.Pages($"<</Font <<{fonts}>>>>", c));
+    }
+
+    [Fact]
+    public void Font_maps_count_toward_the_expansion_limit()
+    {
+        // 50 fonts have a map each that decodes to 100 KB. They're decoded for the fonts and again in the third pass,
+        // 10 MB in all: past the limit of 7.5 MB only when both count.
+        byte[] pdf = FiftyFonts((b, _) => b.AddStream("", Latin1(new string(' ', 100_000))));
+        List<FileEvent> events = Events(pdf, () => new FileScanner { ExpansionLimit = 7_500_000 / pdf.Length });
         Assert.Contains(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
+    }
+
+    /// <summary>All of <paramref name="data"/> compressed, then a Deflate block of a type that doesn't exist.</summary>
+    private static byte[] FlateDamagedAtTheEnd(byte[] data)
+    {
+        using var memory = new MemoryStream();
+        using var zlib = new System.IO.Compression.ZLibStream(memory, System.IO.Compression.CompressionLevel.Optimal);
+        zlib.Write(data);
+        zlib.Flush(); // ends the block on a byte boundary
+        return [.. memory.ToArray(), 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF];
+    }
+
+    [Theory]
+    [InlineData("good")]
+    [InlineData("damaged")]
+    [InlineData("oversized")]
+    public void Font_map_many_fonts_share_is_decoded_once(string kind)
+    {
+        // The limit has room for decoding the map once for the fonts and once in the third pass, but not twice for the
+        // fonts. Nor does the limit on repeats, as large, have room for the other 49 fonts.
+        int size = kind == "oversized" ? PdfCMap.MaxSize + 1 : 1_000_000;
+        byte[] cmap = Padded(Latin1("1 beginbfchar <78> <0079> endbfchar\n"), size);
+        byte[] data = kind == "damaged" ? FlateDamagedAtTheEnd(cmap) : Flate(cmap);
+        int map = 0;
+        byte[] pdf = FiftyFonts((b, i) => map = i == 0 ? AddRawStream(b, "/Filter /FlateDecode", data) : map);
+        long limit = size * 5L / 2 / pdf.Length;
+        Assert.InRange(limit * pdf.Length, size * 21L / 10, size * 29L / 10);
+        using var t = new TempFolder();
+        using var scanner = new FileScanner { ExpansionLimit = limit };
+        var events = new List<FileEvent>();
+        FileScanResult result = scanner.ScanEvents(t.WriteBytes("doc.pdf", pdf), events.Add, CancellationToken.None);
+
+        Assert.DoesNotContain(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
+        Assert.Equal(kind == "damaged", events.Any(e => e.Reason == NotScannedReason.Damaged));
+        Assert.Equal(0, scanner.PdfRepeated);
+        if (kind != "damaged") // the third pass reads it in one go, so it gets nothing from a damaged map
+        {
+            Assert.InRange(result.Bytes, size * 9L / 10, size * 11L / 10); // the third pass; the fonts' copy doesn't count
+        }
     }
 
     [Fact]
@@ -825,23 +870,23 @@ public class PdfTests
     [Fact]
     public void Font_map_up_to_the_limit_is_read()
     {
-        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfFont.MaxCMap))),
+        Assert.Equal(["page 1"], PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfCMap.MaxSize))),
             () => new FileScanner { ExpansionLimit = 1_000_000 }));
     }
 
     [Fact]
     public void Font_map_past_the_limit_is_left_out()
     {
-        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfFont.MaxCMap + 1))),
+        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfCMap.MaxSize + 1))),
             () => new FileScanner { ExpansionLimit = 1_000_000 }));
-        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => AddRawStream(b, "/Filter /FlateDecode", RawDeflate(Padded(map, PdfFont.MaxCMap + 1)))),
+        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => AddRawStream(b, "/Filter /FlateDecode", RawDeflate(Padded(map, PdfCMap.MaxSize + 1)))),
             () => new FileScanner { ExpansionLimit = 1_000_000 }));
     }
 
     [Fact]
     public void Uncompressed_font_map_past_the_limit_is_left_out()
     {
-        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfFont.MaxCMap + 1), filter: null))));
+        Assert.DoesNotContain("page 1", PageFindings(ChromePage((b, map) => b.AddStream("", Padded(map, PdfCMap.MaxSize + 1), filter: null))));
     }
 
     [Theory]

@@ -64,7 +64,8 @@ internal sealed partial class FileScanner
     // Decoded font maps: counted toward the expansion limit, but not as bytes scanned.
     private long _pdfCopied;
 
-    // Per PDF: the streams decoded or copied so far, and whether reading one again was refused (see PdfRepeated).
+    // Per PDF: the content and forms decoded or copied so far, and whether reading one again was refused (see
+    // PdfRepeated).
     private readonly HashSet<PdfStream> _pdfDecoded = new(ReferenceEqualityComparer.Instance);
     private bool _pdfRepeatsCut;
 
@@ -74,7 +75,8 @@ internal sealed partial class FileScanner
     /// <summary>
     /// Bytes decoded or copied again, for streams used more than once (a form drawn on every page), by all the PDFs in
     /// the file on disk. They have a limit of their own, as large as the expansion limit: they hold nothing new, so
-    /// past it they're left out and everything else is still read. Exposed for tests.
+    /// past it they're left out and everything else is still read. Font maps are never among them: each is decoded once
+    /// and kept while its PDF is read (see <see cref="PdfCMaps"/>). Exposed for tests.
     /// </summary>
     internal long PdfRepeated { get; private set; }
 
@@ -307,6 +309,7 @@ internal sealed partial class FileScanner
         var read = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
 
         var fonts = new Dictionary<PdfDict, PdfFont>(ReferenceEqualityComparer.Instance);
+        var maps = new PdfCMaps(s => DecodeFontMap(doc, file, s));
         var sink = new PdfTextSink(_buffer, n =>
         {
             _session.Feed(_buffer.AsSpan(0, n), _findings);
@@ -337,7 +340,7 @@ internal sealed partial class FileScanner
         {
             if (!fonts.TryGetValue(dict, out PdfFont? f))
             {
-                f = PdfFont.Load(doc, dict, s => DecodeSmall(doc, file, s));
+                f = PdfFont.Load(doc, dict, maps);
                 fonts[dict] = f;
             }
 
@@ -774,23 +777,21 @@ internal sealed partial class FileScanner
     }
 
     /// <summary>
-    /// Decodes a small stream that holds no card data, such as a CMap, into ordinary memory; <see langword="null"/> when
-    /// it can't be decoded, is larger than <see cref="PdfFont.MaxCMap"/>, or was decoded before for another font and is
-    /// past the limit on repeats. It counts toward the same limits as in <see cref="DecodePdfStream"/>, and every copy
-    /// but the one returned (which the caller clears) is cleared: a damaged file could point it at other data.
+    /// Decodes a font map (a CMap) into ordinary memory; <see langword="null"/> when it can't be decoded or is larger
+    /// than <see cref="PdfCMap.MaxSize"/>. Every copy but the one returned (which the caller clears) is cleared: a
+    /// damaged file could point it at other data.
     /// </summary>
-    private byte[]? DecodeSmall(PdfDocument doc, ArraySegment<byte> file, PdfStream s)
+    /// <remarks>
+    /// <see cref="PdfCMaps"/> calls this once per stream, so what it decompresses to counts toward the expansion limit and
+    /// nothing counts toward the one on repeats. The streams <see cref="DecodePdfStream"/> remembers don't matter here: a
+    /// stream that's both a font map and a page's content is read once as each, and neither refuses the other.
+    /// </remarks>
+    private byte[]? DecodeFontMap(PdfDocument doc, ArraySegment<byte> file, PdfStream s)
     {
-        bool repeat = !_pdfDecoded.Add(s);
-        if (repeat && !CountRepeat(s.Length))
-        {
-            return null;
-        }
-
         switch (doc.FilterOf(s.Dict))
         {
             case PdfFilter.None:
-                if (s.Length > PdfFont.MaxCMap)
+                if (s.Length > PdfCMap.MaxSize)
                 {
                     return null;
                 }
@@ -802,7 +803,7 @@ internal sealed partial class FileScanner
                 return null;
         }
 
-        byte[] buffer = new byte[Math.Min(InflateChunk, PdfFont.MaxCMap)];
+        byte[] buffer = new byte[Math.Min(InflateChunk, PdfCMap.MaxSize)];
         int length = 0;
         try
         {
@@ -812,7 +813,7 @@ internal sealed partial class FileScanner
             {
                 if (length == buffer.Length)
                 {
-                    if (buffer.Length >= PdfFont.MaxCMap)
+                    if (buffer.Length >= PdfCMap.MaxSize)
                     {
                         Span<byte> probe = stackalloc byte[1];
                         int more = data.Read(probe);
@@ -825,7 +826,7 @@ internal sealed partial class FileScanner
                         break;
                     }
 
-                    byte[] larger = new byte[Math.Min(buffer.Length * 2, PdfFont.MaxCMap)];
+                    byte[] larger = new byte[Math.Min(buffer.Length * 2, PdfCMap.MaxSize)];
                     buffer.AsSpan().CopyTo(larger);
                     Array.Clear(buffer);
                     buffer = larger;
@@ -838,14 +839,7 @@ internal sealed partial class FileScanner
                 }
 
                 length += n;
-                if (!repeat)
-                {
-                    CountExpanded(n);
-                }
-                else if (!CountRepeat(n))
-                {
-                    return null;
-                }
+                CountExpanded(n);
             }
 
             return buffer.AsSpan(0, length).ToArray();
