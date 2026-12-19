@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -111,14 +112,19 @@ public class PdfInArchiveTests
         {
             var events = new List<FileEvent>();
             result = scanner.ScanEvents("a.zip", events.Add, CancellationToken.None);
-            Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0, "read buffer not cleared");
-            Assert.All(buffers, b =>
-            {
-                Assert.True(b.IsDisposed, "locked buffer not freed");
-                Assert.True(b.Storage.IndexOfAnyExcept((byte)0) < 0, "locked buffer not cleared");
-            });
+            AssertCleared(scanner, buffers);
             return events;
         }
+    }
+
+    private static void AssertCleared(FileScanner scanner, List<LockedBuffer> buffers)
+    {
+        Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0, "read buffer not cleared");
+        Assert.All(buffers, b =>
+        {
+            Assert.True(b.IsDisposed, "locked buffer not freed");
+            Assert.True(b.Storage.IndexOfAnyExcept((byte)0) < 0, "locked buffer not cleared");
+        });
     }
 
     private static List<FileEvent> Findings(List<FileEvent> events) => [.. events.Where(e => e.Finding is not null)];
@@ -334,22 +340,7 @@ public class PdfInArchiveTests
         int root = b.Pages(F1, c);
         b.Add($"<</Filler ({new string('x', 2 * FileScanner.BufferSize)})>>");
         byte[] pdf = b.Build(root);
-        byte[] gzip;
-        using (var memory = new MemoryStream())
-        {
-            int damage;
-            using (var z = new GZipStream(memory, CompressionLevel.Optimal, leaveOpen: true))
-            {
-                z.Write(pdf, 0, FileScanner.BufferSize + 5000);
-                z.Flush(); // ends the block: what follows starts a new one
-                damage = (int)memory.Length;
-                z.Write(pdf, FileScanner.BufferSize + 5000, pdf.Length - FileScanner.BufferSize - 5000);
-            }
-
-            gzip = memory.ToArray();
-            gzip[damage] = 0x07; // a last block of type 3, which doesn't exist
-        }
-
+        byte[] gzip = DamagedGzip(pdf[..(FileScanner.BufferSize + 5000)], pdf[(FileScanner.BufferSize + 5000)..]);
         List<FileEvent> events = Events(Zip(("doc.pdf.gz", gzip, false), ("after.txt", Latin1($"card {TestCards.GeneratedMastercard}\n"), false)),
             out FileScanResult result);
 
@@ -535,21 +526,337 @@ public class PdfInArchiveTests
     [InlineData("utf-16le")]
     public void Numbers_across_the_end_of_the_copy_of_a_pdf_too_large_to_open_are_found(string encoding)
     {
-        // Stored, so the ZIP gives the PDF in full reads: the copy stops at the limit, the next 1 MB is in the read
-        // buffer, and the rest is read after it. A number runs across each of those points.
+        // Stored, so the ZIP gives the PDF in full reads: the copy stops at the limit, the next 4 KB are in the read
+        // buffer, and the rest is read after them, 1 MB at a time. A number runs across each of those points.
         Encoding e = encoding == "utf-8" ? Encoding.UTF8 : Encoding.Unicode;
         int before = e.GetByteCount(TestCards.GeneratedVisa) / 2;
         int limit = FileScanner.BufferSize + (64 << 10);
-        byte[] pdf = NumbersAcross(e, before, limit, limit + FileScanner.BufferSize, limit + FileScanner.BufferSize + 4000);
+        byte[] pdf = NumbersAcross(e, before, limit, limit + 4096, limit + 4096 + FileScanner.BufferSize);
         List<FileEvent> events = Events(Zip(("doc.pdf", pdf, false)), out FileScanResult result, pdfLimit: limit);
 
         List<FileEvent> found = Findings(events);
-        Assert.Equal([limit - before, limit + FileScanner.BufferSize - before, limit + FileScanner.BufferSize + 4000L - before],
+        Assert.Equal([limit - before, limit + 4096 - before, limit + 4096L + FileScanner.BufferSize - before],
             found.Select(f => f.Finding!.ByteOffset));
         Assert.All(found, f => Assert.Equal("doc.pdf", f.Entry));
         Assert.All(found, f => Assert.Equal(encoding, f.Finding!.Encoding.ToReportName()));
         Assert.Equal(NotScannedReason.Container, Assert.Single(Skipped(events)).Reason);
         Assert.Equal(pdf.Length, result.Bytes);
+    }
+
+    /// <summary>A gzip of <paramref name="start"/> and then <paramref name="rest"/>, with invalid data where the rest starts.</summary>
+    private static byte[] DamagedGzip(byte[] start, byte[] rest)
+    {
+        using var memory = new MemoryStream();
+        int damage;
+        using (var z = new GZipStream(memory, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            z.Write(start);
+            z.Flush(); // ends the block: what follows starts a new one
+            damage = (int)memory.Length;
+            z.Write(rest);
+        }
+
+        byte[] gzip = memory.ToArray();
+        gzip[damage] = 0x07; // a last block of type 3, which doesn't exist
+        return gzip;
+    }
+
+    [Fact]
+    public void Numbers_well_before_damaged_data_in_a_pdf_are_found()
+    {
+        // .NET throws away all that a read produced when it runs into corrupt data, and data this repetitive comes out
+        // of a single large read: so the copy has to be made in small reads.
+        int mb = FileScanner.BufferSize;
+        byte[] pdf = NumbersAcross(Encoding.UTF8, 0, (3 * mb) / 2, (5 * mb) / 2, (7 * mb / 2) - 5000);
+        int damage = 7 * mb / 2;
+        pdf = [.. pdf, .. Latin1(new string('x', mb))];
+        List<FileEvent> events = Events(DamagedGzip(pdf[..damage], pdf[damage..]), out FileScanResult result);
+
+        Assert.Equal([(3L * mb) / 2, (5L * mb) / 2, (7L * mb / 2) - 5000], Findings(events).Select(e => e.Finding!.ByteOffset));
+        Assert.Equal(NotScannedReason.Damaged, Assert.Single(Skipped(events)).Reason);
+        Assert.InRange(result.Bytes, damage - 4096, damage);
+    }
+
+    [Theory]
+    [InlineData("%PDF-1.4\n")]
+    [InlineData("PK\u0003\u0004")]
+    public void Entry_that_claims_to_be_large_only_gets_a_buffer_for_what_it_holds(string start)
+    {
+        // The central directory says 64 MB; the entry holds a few bytes.
+        byte[] zip = Zip(("a.bin", Latin1(start + " card"), true));
+        int header = zip.AsSpan().IndexOf("PK\u0001\u0002"u8);
+        BinaryPrimitives.WriteInt32LittleEndian(zip.AsSpan(header + 24), FileScanner.MaxPdf);
+        var sizes = new List<int>();
+        Events(zip, out _, allow: (_, size) =>
+        {
+            sizes.Add(size);
+            return true;
+        });
+
+        Assert.NotEmpty(sizes);
+        Assert.All(sizes, size => Assert.InRange(size, 1, 64 << 10));
+    }
+
+    [Fact]
+    public void Part_of_a_pdf_copied_before_the_expansion_limit_is_scanned_raw()
+    {
+        // One number in the first read, one in the part copied after it, and one past the limit.
+        int mb = FileScanner.BufferSize;
+        byte[] pdf = NumbersAcross(Encoding.UTF8, 0, 2000, (3 * mb) / 2, 3 * mb);
+        byte[] zip = Zip(("doc.pdf", pdf, true));
+        List<FileEvent> events = Events(zip, out FileScanResult result, expansion: 2L * mb / zip.Length);
+
+        Assert.Equal([2000L, (3L * mb) / 2], Findings(events).Select(e => e.Finding!.ByteOffset));
+        Assert.All(Findings(events), e => Assert.Equal("doc.pdf", e.Entry));
+        FileEvent stop = Assert.Single(Skipped(events));
+        Assert.Equal(NotScannedReason.ArchiveTooLarge, stop.Reason);
+        Assert.Null(stop.Entry);
+        Assert.Equal(0, result.PdfsInside);
+    }
+
+    [Fact]
+    public void Number_at_the_end_of_the_copied_part_is_found()
+    {
+        // The limit falls right after the number, so nothing follows it in what was copied.
+        int at = FileScanner.BufferSize + 4096;
+        byte[] pdf = NumbersAcross(Encoding.UTF8, TestCards.GeneratedVisa.Length, at);
+        pdf = [.. pdf, .. Latin1(new string('x', 3 * FileScanner.BufferSize))];
+        using var gzip = new FailingStream(pdf, at); // ends the copy exactly there
+        (List<FileEvent> events, _) = ScanFailing(gzip, pdf);
+        Assert.Equal(at - TestCards.GeneratedVisa.Length, Assert.Single(Findings(events)).Finding!.ByteOffset);
+    }
+
+    [Fact]
+    public void Part_of_a_pdf_copied_before_a_read_error_is_scanned_raw_and_the_error_reported()
+    {
+        int mb = FileScanner.BufferSize;
+        byte[] pdf = NumbersAcross(Encoding.UTF8, 0, 2000, (3 * mb) / 2, 3 * mb);
+        using var stream = new FailingStream(pdf, 2 * mb);
+        (List<FileEvent> events, FileScanResult result) = ScanFailing(stream, pdf);
+
+        Assert.Equal([2000L, (3L * mb) / 2], Findings(events).Select(e => e.Finding!.ByteOffset));
+        Assert.Equal(FileOutcome.NotScanned, result.Outcome);
+        Assert.Equal(NotScannedReason.ReadError, result.Reason);
+    }
+
+    /// <summary>
+    /// Scans a ZIP with the stored entry <c>doc.pdf</c> (<paramref name="pdf"/>) whose file can't be read past the
+    /// point <paramref name="stream"/> fails at, checking the buffers are cleared.
+    /// </summary>
+    private static (List<FileEvent> Events, FileScanResult Result) ScanFailing(FailingStream stream, byte[] pdf)
+    {
+        stream.SetZip(Zip(("doc.pdf", pdf, false)));
+        var buffers = new List<LockedBuffer>();
+        using var scanner = new FileScanner(_ => stream)
+        {
+            CreateLockedBuffer = size =>
+            {
+                LockedBuffer b = LockedBuffer.TryCreate(size)!;
+                buffers.Add(b);
+                return b;
+            },
+        };
+        var events = new List<FileEvent>();
+        FileScanResult result = scanner.ScanEvents("a.zip", events.Add, CancellationToken.None);
+        AssertCleared(scanner, buffers);
+        return (events, result);
+    }
+
+    /// <summary>A ZIP in memory whose stored PDF entry can't be read past a point in the PDF, like a bad disk sector.</summary>
+    private sealed class FailingStream(byte[] pdf, int failAt) : Stream
+    {
+        private byte[] _zip = [];
+        private int _from;
+        private int _to;
+        private int _entry;
+        private bool _reading;
+
+        public void SetZip(byte[] zip)
+        {
+            _zip = zip;
+            _entry = zip.AsSpan().IndexOf("%PDF-"u8);
+            _from = _entry + failAt;
+            _to = _entry + pdf.Length;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => true;
+
+        public override bool CanWrite => false;
+
+        public override long Length => _zip.Length;
+
+        public override long Position { get; set; }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            int position = (int)Position;
+            int n = Math.Min(buffer.Length, _zip.Length - position);
+
+            // Only once the entry's data is read: the reads before it, of the file's start and of the ZIP's directory,
+            // can pass over the same place.
+            _reading |= position == _entry;
+            if (_reading && position >= _from && position < _to)
+            {
+                throw new IOException("bad sector");
+            }
+
+            if (_reading && position < _from)
+            {
+                n = Math.Min(n, _from - position);
+            }
+
+            _zip.AsSpan(position, n).CopyTo(buffer);
+            Position += n;
+            return n;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => Position = origin switch
+        {
+            SeekOrigin.Begin => offset,
+            SeekOrigin.Current => Position + offset,
+            _ => Length + offset,
+        };
+
+        public override void Flush()
+        {
+        }
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// A PDF of <paramref name="pages"/> pages that each draw the same 60 KB form. Every page's own text has a number, as
+    /// does the form's, and a form no page draws.
+    /// </summary>
+    private static byte[] SameFormOnEveryPage(int pages, bool compressed, out int undrawn)
+    {
+        var form = new StringBuilder($"BT /F1 12 Tf 72 700 Td ({TestCards.GeneratedMastercard}) Tj ET\n");
+        for (int i = 0; form.Length < 60_000; i++)
+        {
+            form.Append($"{i * 7919 % 613} {i * 104729 % 797} l\n");
+        }
+
+        string? filter = compressed ? "/FlateDecode" : null;
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int drawn = b.AddStream("/Type /XObject /Subtype /Form", Latin1(form.ToString()), filter);
+        var contents = new int[pages];
+        for (int i = 0; i < pages; i++)
+        {
+            contents[i] = b.AddStream("", Latin1($"/X1 Do BT /F1 12 Tf 72 720 Td ({TestCards.GeneratedVisa}) Tj ET"));
+        }
+
+        undrawn = b.AddStream("/Type /XObject /Subtype /Form", Latin1($"BT ({TestCards.Mastercard}) Tj ET"), filter);
+        return b.Build(b.Pages($"<</Font <</F1 1 0 R>> /XObject <</X1 {drawn} 0 R>>>>", contents));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip(bool compressed)
+    {
+        const int Pages = 1000;
+        byte[] pdf = SameFormOnEveryPage(Pages, compressed, out int undrawn);
+        List<FileEvent> events = Events(Zip(("doc.pdf", pdf, true), ("after.txt", Latin1($"card {TestCards.GeneratedVisa}\n"), true)),
+            out FileScanResult result, expansion: 200); // less than in real scans, so the test needs less work
+
+        List<FileEvent> found = Findings(events);
+        Assert.Equal("after.txt", found[^1].Entry);
+        for (int i = 1; i <= Pages; i++)
+        {
+            Assert.Contains(found, e => e.Entry == $"doc.pdf > page {i}" && e.Finding!.MaskedPan == "400012******9017"); // its own text, always
+        }
+
+        Assert.Contains(found, e => e.Entry == "doc.pdf > page 1" && e.Finding!.MaskedPan == "541234******1232"); // the form's
+        Assert.Contains(found, e => e.Entry == $"doc.pdf > object {undrawn}"); // the third pass still runs
+        FileEvent listed = Assert.Single(Skipped(events));
+        Assert.Equal(NotScannedReason.ArchiveTooLarge, listed.Reason);
+        Assert.Equal("doc.pdf", listed.Entry); // this PDF, not the ZIP
+        Assert.Equal(2, result.ArchiveEntries);
+        Assert.Equal(1, result.PdfsInside);
+        Assert.Equal(Pages, result.PdfPages);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Pdfs_in_one_zip_share_the_limit_on_repeated_forms(bool compressed)
+    {
+        byte[] pdf = SameFormOnEveryPage(50, compressed, out _);
+        const int Pdfs = 40;
+        byte[] zip = Zip([.. Enumerable.Range(0, Pdfs).Select(i => ($"{i}.pdf", pdf, true)), ("after.txt", Latin1($"card {TestCards.GeneratedVisa}\n"), true)]);
+        (FileScanner scanner, List<LockedBuffer> buffers) = Tracked(zip, expansion: 60);
+        using (scanner)
+        {
+            var events = new List<FileEvent>();
+            FileScanResult result = scanner.ScanEvents("a.zip", events.Add, CancellationToken.None);
+
+            Assert.True(scanner.PdfRepeated <= zip.Length * 60L, $"{scanner.PdfRepeated} bytes repeated");
+            Assert.True(Pdfs * 49L * 60_000 > zip.Length * 60L, "the test needs more repeats than the limit");
+            Assert.Equal(Pdfs, result.PdfsInside);
+            Assert.Equal(Pdfs * 50, result.PdfPages);
+            List<FileEvent> found = Findings(events);
+            Assert.Equal("after.txt", found[^1].Entry);
+            for (int i = 0; i < Pdfs; i++)
+            {
+                Assert.Contains(found, e => e.Entry == $"{i}.pdf > page 1" && e.Finding!.MaskedPan == "541234******1232"); // each form once
+                Assert.Contains(found, e => e.Entry == $"{i}.pdf > page 50");
+            }
+
+            List<string?> cut = [.. Skipped(events).Select(e => e.Entry)];
+            Assert.All(Skipped(events), e => Assert.Equal(NotScannedReason.ArchiveTooLarge, e.Reason));
+            Assert.Equal(cut.Distinct(), cut); // each once
+            Assert.DoesNotContain("0.pdf", cut);
+            Assert.Contains($"{Pdfs - 1}.pdf", cut);
+            AssertCleared(scanner, buffers);
+        }
+    }
+
+    [Fact]
+    public void First_copies_of_uncompressed_content_dont_count_toward_the_limit()
+    {
+        // Every page has its own uncompressed content. It was counted when the PDF was decompressed.
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int[] contents = [.. Enumerable.Range(0, 50).Select(_ => b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET" + new string(' ', 20_000)), filter: null))];
+        byte[] pdf = b.Build(b.Pages(F1, contents));
+        byte[] zip = Zip(("doc.pdf", pdf, true));
+        List<FileEvent> events = Events(zip, out FileScanResult result, expansion: (pdf.Length * 3L / 2) / zip.Length);
+
+        Assert.Empty(Skipped(events));
+        Assert.Equal(50, Findings(events).Count);
+        Assert.Equal(pdf.Length, result.Bytes);
+    }
+
+    [Fact]
+    public void Content_shared_by_pages_is_read_once_when_repeats_pass_the_limit()
+    {
+        // 200 pages share one content stream and have one each of their own.
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int shared = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedMastercard}) Tj ET\n" + string.Concat(Enumerable.Range(0, 5000).Select(i => $"{i * 7919 % 613} {i * 104729 % 797} l\n"))));
+        int tree = b.Reserve();
+        var kids = new StringBuilder();
+        for (int i = 0; i < 200; i++)
+        {
+            int own = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"));
+            kids.Append($"{b.Add($"<</Type /Page /Parent {tree} 0 R /Contents [{shared} 0 R {own} 0 R]>>")} 0 R ");
+        }
+
+        b.Set(tree, $"<</Type /Pages /Resources {F1} /Count 200 /Kids [{kids}]>>");
+        byte[] pdf = b.Build(b.Add($"<</Type /Catalog /Pages {tree} 0 R>>"));
+        List<FileEvent> events = Events(Zip(("doc.pdf", pdf, true)), out FileScanResult result, expansion: 100);
+
+        Assert.Equal(200, Findings(events).Count(e => e.Finding!.MaskedPan == "400012******9017"));
+        Assert.InRange(Findings(events).Count(e => e.Finding!.MaskedPan == "541234******1232"), 1, 199);
+        Assert.Equal("doc.pdf", Assert.Single(Skipped(events)).Entry);
+        Assert.Equal(200, result.PdfPages);
     }
 
     [Fact]

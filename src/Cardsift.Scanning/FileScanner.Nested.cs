@@ -28,11 +28,11 @@ internal sealed partial class FileScanner
     /// <summary>
     /// Opens the ZIP whose first <paramref name="n"/> bytes are in the read buffer and the rest in <paramref name="data"/>.
     /// </summary>
-    private EntryOutcome ReadInnerZip(Stream data, int n, string? name, long sizeHint, Action<FileEvent> onEvent,
-        ScanPause? pause, CancellationToken cancellation)
+    private EntryOutcome ReadInnerZip(Stream data, int n, string? name, Action<FileEvent> onEvent, ScanPause? pause,
+        CancellationToken cancellation)
     {
         using var copy = new EntryCopy();
-        switch (CopyEntry(data, n, sizeHint, NestedArchiveLimit, copy, pause, cancellation))
+        switch (CopyEntry(data, n, NestedArchiveLimit, copy, pause, cancellation))
         {
             case CopyOutcome.OverLimit:
                 onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
@@ -76,7 +76,7 @@ internal sealed partial class FileScanner
             _buffer.AsSpan(0, n).CopyTo(start.Segment);
             using var joined = new JoinedStream(start.Segment[..n], data);
             using var gzip = new GZipStream(joined, CompressionMode.Decompress, leaveOpen: true);
-            EntryOutcome outcome = ReadEntry(gzip, name, 1, 0, onEvent, pause, cancellation);
+            EntryOutcome outcome = ReadEntry(gzip, name, 1, onEvent, pause, cancellation);
             if (outcome != EntryOutcome.Damaged)
             {
                 _nestedOpened++;
@@ -103,11 +103,15 @@ internal sealed partial class FileScanner
     /// <summary>
     /// Copies the entry whose first <paramref name="n"/> bytes are in the read buffer and the rest in
     /// <paramref name="data"/> into a locked buffer of its own, up to <paramref name="limit"/> bytes. Every byte read
-    /// counts against the expansion limit. When it stops part way (<see cref="CopyOutcome.OverLimit"/> or
-    /// <see cref="CopyOutcome.NotLocked"/>), <paramref name="copy"/> holds the start of the entry and the read buffer
-    /// the next <see cref="EntryCopy.Pending"/> bytes.
+    /// counts against the expansion limit. When it stops part way, or a read throws, <paramref name="copy"/> holds the
+    /// start of the entry; for <see cref="CopyOutcome.OverLimit"/> and <see cref="CopyOutcome.NotLocked"/>, the read
+    /// buffer holds the next <see cref="EntryCopy.Pending"/> bytes.
     /// </summary>
-    private CopyOutcome CopyEntry(Stream data, int n, long sizeHint, int limit, EntryCopy copy, ScanPause? pause,
+    /// <remarks>
+    /// The buffer starts at twice what's been read and doubles as data arrives. The size the ZIP states for the entry
+    /// isn't used: a tiny entry that claims 64 MB would have that much allocated and locked for it.
+    /// </remarks>
+    private CopyOutcome CopyEntry(Stream data, int n, int limit, EntryCopy copy, ScanPause? pause,
         CancellationToken cancellation)
     {
         copy.Pending = n;
@@ -116,7 +120,7 @@ internal sealed partial class FileScanner
             return CopyOutcome.OverLimit;
         }
 
-        LockedBuffer? first = CreateLockedBuffer((int)Math.Clamp(sizeHint > 0 ? sizeHint : 2L * n, n, limit));
+        LockedBuffer? first = CreateLockedBuffer((int)Math.Min(2L * n, limit));
         if (first is null)
         {
             return CopyOutcome.NotLocked;
@@ -130,12 +134,12 @@ internal sealed partial class FileScanner
         while (true)
         {
             ArraySegment<byte> target = buffer.Current.Segment;
-            bool room = copy.Length < target.Count;
+            int room = Math.Min(target.Count, limit) - copy.Length; // the buffer is rounded up to whole pages
 
             // Full: more data means a bigger buffer, up to the limit, so it's read into the read buffer first.
-            int read = room
-                ? data.Read(target.Array!, target.Offset + copy.Length, target.Count - copy.Length)
-                : data.Read(_storage, _buffer.Offset, _buffer.Count);
+            int read = room > 0
+                ? data.Read(target.Array!, target.Offset + copy.Length, Math.Min(room, InflateRead))
+                : data.Read(_storage, _buffer.Offset, InflateRead);
             if (read == 0)
             {
                 return CopyOutcome.Copied;
@@ -147,7 +151,7 @@ internal sealed partial class FileScanner
             }
 
             _expanded += read;
-            if (!room)
+            if (room <= 0)
             {
                 copy.Pending = read;
                 if ((long)copy.Length + read > limit)

@@ -62,6 +62,8 @@ internal sealed partial class FileScanner
         _pdfsOpened = 0;
         _pdfPages = 0;
         _pdfCopied = 0;
+        PdfRepeated = 0;
+        _repeatsSpent = false;
     }
 
     private FileScanResult ArchiveResult() => new(FileOutcome.Scanned, _expanded - _pdfCopied, IsOpenedArchive: true,
@@ -179,7 +181,7 @@ internal sealed partial class FileScanner
 
                 using (data)
                 {
-                    switch (ReadEntry(data, name, depth, entry.Length, onEvent, pause, cancellation))
+                    switch (ReadEntry(data, name, depth, onEvent, pause, cancellation))
                     {
                         case EntryOutcome.Read:
                             _entries++;
@@ -204,11 +206,10 @@ internal sealed partial class FileScanner
     /// <summary>
     /// Reads one decompressed entry (<paramref name="name"/> is <see langword="null"/> for a gzip file on disk, which
     /// holds one), checking its first bytes like a file on disk. Decompressed bytes count against the archive's
-    /// expansion limit. <paramref name="sizeHint"/> is the size the ZIP states for the entry (0 when unknown); it's
-    /// only used to size the buffer for a ZIP inside.
+    /// expansion limit.
     /// </summary>
-    private EntryOutcome ReadEntry(Stream data, string? name, int depth, long sizeHint, Action<FileEvent> onEvent,
-        ScanPause? pause, CancellationToken cancellation)
+    private EntryOutcome ReadEntry(Stream data, string? name, int depth, Action<FileEvent> onEvent, ScanPause? pause,
+        CancellationToken cancellation)
     {
         _session.Reset();
         _findings.Clear();
@@ -237,7 +238,7 @@ internal sealed partial class FileScanner
                     {
                         if (depth == 0 && ContainerFormats.IsZip(start))
                         {
-                            return ReadInnerZip(data, n, name, sizeHint, onEvent, pause, cancellation);
+                            return ReadInnerZip(data, n, name, onEvent, pause, cancellation);
                         }
 
                         if (depth == 0 && ContainerFormats.IsGzip(start))
@@ -253,7 +254,7 @@ internal sealed partial class FileScanner
                     {
                         if (!_inPdf)
                         {
-                            if (ReadInnerPdf(data, n, name, depth, sizeHint, onEvent, pause, cancellation) is { } pdf)
+                            if (ReadInnerPdf(data, n, name, depth, onEvent, pause, cancellation) is { } pdf)
                             {
                                 return pdf;
                             }

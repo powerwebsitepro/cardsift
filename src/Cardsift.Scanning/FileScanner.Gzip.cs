@@ -21,7 +21,7 @@ internal sealed partial class FileScanner
         StartArchive(stream.Length);
         stream.Position = 0;
         using var data = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
-        switch (ReadEntry(data, null, 0, 0, onEvent, pause, cancellation))
+        switch (ReadEntry(data, null, 0, onEvent, pause, cancellation))
         {
             case EntryOutcome.Read:
                 _entries++;
