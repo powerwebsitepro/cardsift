@@ -94,8 +94,20 @@ internal enum PdfFilter
 {
     None,
     Flate,
+    Lzw,
+    Ascii85,
 
-    /// <summary>Another filter (LZW, ASCII85, DCT, ...) or a chain of filters, which cardsift doesn't decode.</summary>
+    /// <summary>Compressed with Flate, then written as ASCII85.</summary>
+    Ascii85Flate,
+
+    /// <summary>Compressed with LZW, then written as ASCII85.</summary>
+    Ascii85Lzw,
+
+    /// <summary>
+    /// Another filter (RunLength, DCT, ...) or chain of filters, which cardsift doesn't decode. Only ASCII85 may come
+    /// before a decompressor: it can't expand data much, so what a chain decodes on the way stays in proportion to the
+    /// file, even when little comes out at the end.
+    /// </summary>
     Other,
 }
 
@@ -593,27 +605,63 @@ internal sealed class PdfDocument
     public PdfFilter FilterOf(PdfDict dict)
     {
         PdfValue? f = Resolve(dict["Filter"]);
-        if (f is PdfArray a)
+        if (f is not PdfArray a)
         {
-            if (a.Items.Count == 0)
-            {
-                return PdfFilter.None;
-            }
-
-            if (a.Items.Count > 1)
-            {
-                return PdfFilter.Other;
-            }
-
-            f = Resolve(a.Items[0]);
+            return Supported(dict, SingleFilter(f));
         }
 
-        return f switch
+        switch (a.Items.Count)
         {
-            null => PdfFilter.None,
-            PdfName { Value: "FlateDecode" or "Fl" } => PdfFilter.Flate,
-            _ => PdfFilter.Other,
-        };
+            case 0:
+                return PdfFilter.None;
+            case 1:
+                return Supported(dict, SingleFilter(Resolve(a.Items[0])));
+            case 2 when SingleFilter(Resolve(a.Items[0])) == PdfFilter.Ascii85:
+                return Supported(dict, SingleFilter(Resolve(a.Items[1])) switch
+                {
+                    PdfFilter.Flate => PdfFilter.Ascii85Flate,
+                    PdfFilter.Lzw => PdfFilter.Ascii85Lzw,
+                    _ => PdfFilter.Other,
+                });
+            default:
+                return PdfFilter.Other;
+        }
+    }
+
+    private static PdfFilter SingleFilter(PdfValue? f) => f switch
+    {
+        null => PdfFilter.None,
+        PdfName { Value: "FlateDecode" or "Fl" } => PdfFilter.Flate,
+        PdfName { Value: "LZWDecode" or "LZW" } => PdfFilter.Lzw,
+        PdfName { Value: "ASCII85Decode" or "A85" } => PdfFilter.Ascii85,
+        _ => PdfFilter.Other,
+    };
+
+    /// <summary>
+    /// LZW data, or data in a chain, that also went through a predictor (section 7.4.4.4) isn't decoded: it would come
+    /// out as noise. Predictors are for images and cross-reference data, not text.
+    /// </summary>
+    private PdfFilter Supported(PdfDict dict, PdfFilter filter) =>
+        filter is PdfFilter.Lzw or PdfFilter.Ascii85Lzw or PdfFilter.Ascii85Flate && DecodeParameter(dict, "Predictor") is > 1
+            ? PdfFilter.Other
+            : filter;
+
+    /// <summary>
+    /// 1 when LZW codes get longer one code early, as they do unless the stream says otherwise; 0 when they don't.
+    /// </summary>
+    public int EarlyChange(PdfDict dict) => DecodeParameter(dict, "EarlyChange") is 0 ? 0 : 1;
+
+    /// <summary>A number in the parameters of the stream's last filter, the one that decompresses it.</summary>
+    private double? DecodeParameter(PdfDict dict, string key)
+    {
+        PdfValue? parameters = Resolve(dict["DecodeParms"]);
+        if (parameters is PdfArray a)
+        {
+            int last = Resolve(dict["Filter"]) is PdfArray filters ? filters.Items.Count - 1 : 0;
+            parameters = last < a.Items.Count ? a.Items[last] : null;
+        }
+
+        return Dict(parameters) is { } d ? NumberOf(d[key]) : null;
     }
 
     /// <summary>

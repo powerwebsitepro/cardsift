@@ -11,11 +11,11 @@ namespace Cardsift.Scanning;
 /// streams used again, such as a form drawn on every page, count against a limit of their own.</para>
 /// <para>Three passes, each with its own detection session:</para>
 /// <list type="number">
-/// <item>The file itself, raw, as before, with the Flate-compressed streams and the page contents blanked out (they're
+/// <item>The file itself, raw, as before, with the compressed streams it can decode and the page contents blanked out (they're
 /// read in the next two passes, and compressed bytes only give false positives). Findings have no <c>entry</c>.</item>
 /// <item>Each page's text, rebuilt from its content stream, the forms it draws and its annotations' appearances (see
 /// <see cref="PdfTextExtractor"/>). Findings have <c>entry</c> <c>page 3</c>; lines count in the rebuilt text.</item>
-/// <item>Every other Flate-compressed stream, decoded and read like a ZIP entry (form field values in object streams,
+/// <item>Every other compressed stream, decoded and read like a ZIP entry (form field values in object streams,
 /// metadata, attached files): <c>entry</c> <c>object 12</c>. Images, fonts and cross-reference streams are skipped.</item>
 /// </list>
 /// <para>An encrypted PDF that opens without a password is decrypted in place first (<see cref="PdfSecurity"/>); one
@@ -36,6 +36,9 @@ internal sealed partial class FileScanner
 
     // Decompressed in small reads: when the data turns out corrupt, .NET throws away what the failing read produced.
     private const int InflateRead = 4 << 10;
+
+    // Whole pages, so it can be locked with the read buffer: room for the LZW decoder, then for the ASCII85 one.
+    private const int PdfWorkSize = 24 << 10;
 
     // Spaces fed to the raw pass in place of the streams read in the other two: offsets stay those of the file.
     private static readonly byte[] Blank = CreateBlank();
@@ -417,7 +420,7 @@ internal sealed partial class FileScanner
 
             string name = PdfPart("object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture));
             using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
-            using Stream data = filter == PdfFilter.None ? input : Decompressor(input, file.AsSpan(s.Start, s.Length));
+            using Stream data = filter == PdfFilter.None ? input : OpenPdfStream(doc, file, s, filter);
             switch (ReadEntry(data, InflateRead, name, _pdfDepth, onEvent, pause, cancellation))
             {
                 case EntryOutcome.Damaged:
@@ -483,17 +486,17 @@ internal sealed partial class FileScanner
     }
 
     /// <summary>
-    /// The streams read decoded in the second and third passes, and so left out of the raw one: the Flate-compressed
-    /// ones, the pages' content, and forms and annotation appearances that aren't compressed in a way cardsift can't
+    /// The streams read decoded in the second and third passes, and so left out of the raw one: the compressed
+    /// ones cardsift can decode, the pages' content, and forms and annotation appearances that aren't compressed in a way cardsift can't
     /// decode. A stream left out of the raw pass and not drawn on any page is read in the third pass.
     /// </summary>
     private static HashSet<PdfStream> StreamsReadDecoded(PdfDocument doc, List<PdfPage> pages)
     {
         bool Decoded(PdfStream s) => doc.FilterOf(s.Dict) switch
         {
-            PdfFilter.Flate => true,
             PdfFilter.None => doc.NameOf(s.Dict["Subtype"]) == "Form",
-            _ => false,
+            PdfFilter.Other => false,
+            _ => true,
         };
 
         var blanked = new HashSet<PdfStream>(doc.Streams.Where(Decoded), ReferenceEqualityComparer.Instance);
@@ -691,7 +694,8 @@ internal sealed partial class FileScanner
             return PdfDecode.Repeat;
         }
 
-        switch (doc.FilterOf(s.Dict))
+        PdfFilter filter = doc.FilterOf(s.Dict);
+        switch (filter)
         {
             case PdfFilter.None:
                 switch (arena.Reserve(s.Length))
@@ -705,13 +709,16 @@ internal sealed partial class FileScanner
                 file.AsSpan(s.Start, s.Length).CopyTo(arena.Free);
                 arena.Commit(s.Length);
                 return PdfDecode.Ok;
-            case PdfFilter.Flate:
+            case PdfFilter.Other:
+                return PdfDecode.Unsupported;
+            default:
             {
                 int start = arena.Length;
-                PdfDecode outcome = Inflate(file, s, arena, raw: false, repeat);
-                if (outcome == PdfDecode.Damaged && arena.Length == start)
+                PdfDecode outcome = Decode(OpenPdfStream(doc, file, s, filter, zlib: true), arena, repeat);
+                if (outcome == PdfDecode.Damaged && arena.Length == start && filter is PdfFilter.Flate or PdfFilter.Ascii85Flate)
                 {
-                    outcome = Inflate(file, s, arena, raw: true, repeat); // some programs leave out the zlib header
+                    // Some programs leave out the zlib header.
+                    outcome = Decode(OpenPdfStream(doc, file, s, filter, zlib: false), arena, repeat);
                 }
 
                 if (outcome == PdfDecode.Repeat)
@@ -721,16 +728,13 @@ internal sealed partial class FileScanner
 
                 return outcome;
             }
-
-            default:
-                return PdfDecode.Unsupported;
         }
     }
 
-    private PdfDecode Inflate(ArraySegment<byte> file, PdfStream s, LockedArena arena, bool raw, bool repeat)
+    /// <summary>Adds what <paramref name="data"/> decodes to, and disposes it.</summary>
+    private PdfDecode Decode(Stream data, LockedArena arena, bool repeat)
     {
-        using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
-        using Stream data = raw ? new DeflateStream(input, CompressionMode.Decompress) : new ZLibStream(input, CompressionMode.Decompress);
+        using Stream source = data;
         try
         {
             while (true)
@@ -739,7 +743,7 @@ internal sealed partial class FileScanner
                 if (room == 0)
                 {
                     Span<byte> probe = stackalloc byte[1];
-                    int more = data.Read(probe);
+                    int more = source.Read(probe);
                     probe.Clear();
                     return more == 0 ? PdfDecode.Ok : PdfDecode.TooLarge;
                 }
@@ -753,7 +757,7 @@ internal sealed partial class FileScanner
                 }
 
                 ArraySegment<byte> free = arena.Free;
-                int n = data.Read(free.Array!, free.Offset, room);
+                int n = source.Read(free.Array!, free.Offset, room);
                 if (n == 0)
                 {
                     return PdfDecode.Ok;
@@ -788,7 +792,8 @@ internal sealed partial class FileScanner
     /// </remarks>
     private byte[]? DecodeFontMap(PdfDocument doc, ArraySegment<byte> file, PdfStream s)
     {
-        switch (doc.FilterOf(s.Dict))
+        PdfFilter filter = doc.FilterOf(s.Dict);
+        switch (filter)
         {
             case PdfFilter.None:
                 if (s.Length > PdfCMap.MaxSize)
@@ -797,9 +802,7 @@ internal sealed partial class FileScanner
                 }
 
                 return file.AsSpan(s.Start, s.Length).ToArray();
-            case PdfFilter.Flate:
-                break;
-            default:
+            case PdfFilter.Other:
                 return null;
         }
 
@@ -807,8 +810,7 @@ internal sealed partial class FileScanner
         int length = 0;
         try
         {
-            using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
-            using Stream data = Decompressor(input, file.AsSpan(s.Start, s.Length));
+            using Stream data = OpenPdfStream(doc, file, s, filter);
             while (true)
             {
                 if (length == buffer.Length)
@@ -883,10 +885,50 @@ internal sealed partial class FileScanner
         _pdfCopied += n;
     }
 
-    /// <summary>A Flate decompressor for <paramref name="data"/>, which some programs write without the zlib header.</summary>
-    private static Stream Decompressor(Stream input, ReadOnlySpan<byte> data) => HasZlibHeader(data)
-        ? new ZLibStream(input, CompressionMode.Decompress)
-        : new DeflateStream(input, CompressionMode.Decompress);
+    /// <summary>
+    /// A stream that decodes <paramref name="s"/>. Flate data is taken to have a zlib header or not as
+    /// <paramref name="zlib"/> says, or else as its first bytes do: some programs leave the header out. The decoders
+    /// share one piece of work memory, so only one stream may be open at a time.
+    /// </summary>
+    private Stream OpenPdfStream(PdfDocument doc, ArraySegment<byte> file, PdfStream s, PdfFilter filter, bool? zlib = null)
+    {
+        ArraySegment<byte> encoded = file.Slice(s.Start, s.Length);
+        bool ascii85 = filter is PdfFilter.Ascii85 or PdfFilter.Ascii85Flate or PdfFilter.Ascii85Lzw;
+        Stream Input() => ascii85
+            ? new PdfAscii85Stream(encoded, _pdfWork.Slice(PdfLzwStream.WorkSize, PdfAscii85Stream.WorkSize))
+            : new MemoryStream(encoded.Array!, encoded.Offset, encoded.Count, writable: false);
+
+        switch (filter)
+        {
+            case PdfFilter.Flate or PdfFilter.Ascii85Flate:
+                if (zlib is null)
+                {
+                    using Stream start = Input();
+                    Span<byte> header = stackalloc byte[2];
+                    zlib = StartsWithZlibHeader(start, header);
+                }
+
+                return zlib.Value
+                    ? new ZLibStream(Input(), CompressionMode.Decompress)
+                    : new DeflateStream(Input(), CompressionMode.Decompress);
+            case PdfFilter.Lzw or PdfFilter.Ascii85Lzw:
+                return new PdfLzwStream(Input(), doc.EarlyChange(s.Dict), _pdfWork[..PdfLzwStream.WorkSize]);
+            default:
+                return Input();
+        }
+    }
+
+    private static bool StartsWithZlibHeader(Stream data, Span<byte> header)
+    {
+        try
+        {
+            return data.Read(header) == header.Length && HasZlibHeader(header);
+        }
+        catch (InvalidDataException)
+        {
+            return false; // damaged from the start: reading it says so again
+        }
+    }
 
     /// <summary>Whether <paramref name="data"/> starts with a zlib header (RFC 1950): Deflate, and a valid check value.</summary>
     private static bool HasZlibHeader(ReadOnlySpan<byte> data) =>
