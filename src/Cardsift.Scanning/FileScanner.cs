@@ -33,8 +33,12 @@ internal sealed partial class FileScanner : IDisposable
     // The read buffer is a page-aligned window inside a pinned array one page larger, so it has its pages to itself.
     // Two pinned arrays can share the page where one ends and the next begins; locking one and unlocking the other
     // would then unlock the page they share, and the second unlock would fail and leave its pages locked.
-    private readonly byte[] _storage = GC.AllocateUninitializedArray<byte>(BufferSize + Environment.SystemPageSize, pinned: true);
+    private readonly byte[] _storage = GC.AllocateUninitializedArray<byte>(BufferSize + PdfWorkSize + Environment.SystemPageSize, pinned: true);
+    private readonly ArraySegment<byte> _locked;
+
+    // The two parts of the window: the read buffer, and work memory for decoding PDF streams (see PdfDecodeStream).
     private readonly ArraySegment<byte> _buffer;
+    private readonly ArraySegment<byte> _pdfWork;
     private readonly DetectionSession _session = new();
     private readonly List<Finding> _findings = [];
     private readonly Func<string, Stream> _open;
@@ -51,9 +55,11 @@ internal sealed partial class FileScanner : IDisposable
         CryptographicOperations.ZeroMemory(_storage);
         int page = Environment.SystemPageSize;
         long address = Marshal.UnsafeAddrOfPinnedArrayElement(_storage, 0);
-        _buffer = new ArraySegment<byte>(_storage, (int)((page - (address % page)) % page), BufferSize);
-        ExcludedFromCrashDumps = CrashDumps.Exclude(_buffer);
-        LockedInMemory = MemoryLock.TryLock(_buffer);
+        _locked = new ArraySegment<byte>(_storage, (int)((page - (address % page)) % page), BufferSize + PdfWorkSize);
+        _buffer = _locked[..BufferSize];
+        _pdfWork = _locked[BufferSize..];
+        ExcludedFromCrashDumps = CrashDumps.Exclude(_locked);
+        LockedInMemory = MemoryLock.TryLock(_locked);
     }
 
     /// <summary>Whether Windows accepted keeping the read buffer out of crash dumps.</summary>
@@ -62,8 +68,8 @@ internal sealed partial class FileScanner : IDisposable
     /// <summary>Whether the read buffer is locked in RAM, so it's never written to the page file.</summary>
     internal bool LockedInMemory { get; }
 
-    /// <summary>Exposed for tests that check the buffer is cleared after each file.</summary>
-    internal ReadOnlySpan<byte> Buffer => _buffer;
+    /// <summary>The read buffer and the PDF work memory, for tests that check they're cleared after each file.</summary>
+    internal ReadOnlySpan<byte> Buffer => _locked;
 
     /// <summary>
     /// Scans <paramref name="path"/> and passes each finding to <paramref name="onFinding"/>. When
@@ -225,12 +231,12 @@ internal sealed partial class FileScanner : IDisposable
         CryptographicOperations.ZeroMemory(_storage);
         if (ExcludedFromCrashDumps)
         {
-            _ = CrashDumps.StopExcluding(_buffer);
+            _ = CrashDumps.StopExcluding(_locked);
         }
 
         if (LockedInMemory)
         {
-            _ = MemoryLock.Unlock(_buffer);
+            _ = MemoryLock.Unlock(_locked);
         }
 
         _session.Dispose();

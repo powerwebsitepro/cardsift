@@ -464,7 +464,7 @@ public class PdfTests
     [Fact]
     public void Page_in_another_compression_is_listed_as_unsupported()
     {
-        (ScanResult r, _) = ScanOne(OnePage("J..)6T`?p&<!J9%_[umg\"B7/Z7KNXbN'S+,*Q/&\"OLT~>", filter: "[/ASCII85Decode /LZWDecode]"), out List<JsonElement> records);
+        (ScanResult r, _) = ScanOne(OnePage("BT ET", filter: "/RunLengthDecode"), out List<JsonElement> records);
         JsonElement ns = Assert.Single(Of(records, "not_scanned"));
         Assert.Equal("unsupported_compression", ns.GetProperty("reason").GetString());
         Assert.Equal("page 1", Entry(ns));
@@ -729,7 +729,7 @@ public class PdfTests
         var b = new PdfBuilder();
         b.Helvetica();
         int c = b.AddStream("", Latin1("BT ET"));
-        int objStm = b.AddStream("/Type /ObjStm /N 1 /First 4", Latin1("\x80\x0B\x60\x50"), filter: "/LZWDecode");
+        int objStm = b.AddStream("/Type /ObjStm /N 1 /First 4", Latin1("90 0 5"), filter: "/RunLengthDecode");
         (_, _) = ScanOne(b.Build(b.Pages(F1, c)), out List<JsonElement> records);
         JsonElement ns = Assert.Single(Of(records, "not_scanned"));
         Assert.Equal("unsupported_compression", ns.GetProperty("reason").GetString());
@@ -843,7 +843,7 @@ public class PdfTests
     public void Font_map_in_another_compression_is_left_out()
     {
         // Without its map the font's codes are glyph numbers: the number isn't there to find.
-        Assert.Empty(PageFindings(ChromePage((b, map) => b.AddStream("", map, filter: "/LZWDecode"))));
+        Assert.Empty(PageFindings(ChromePage((b, map) => b.AddStream("", map, filter: "/RunLengthDecode"))));
     }
 
     [Fact]

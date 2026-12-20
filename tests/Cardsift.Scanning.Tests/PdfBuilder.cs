@@ -25,6 +25,119 @@ internal sealed class PdfBuilder
         return memory.ToArray();
     }
 
+    /// <summary>
+    /// LZW as PDF uses it. <paramref name="early"/> is <c>/EarlyChange</c>. A full table is cleared, or with
+    /// <paramref name="clearWhenFull"/> false used as it is for the rest of the data.
+    /// </summary>
+    public static byte[] Lzw(byte[] data, int early = 1, bool clearWhenFull = true)
+    {
+        var output = new List<byte>();
+        var table = new Dictionary<(int Prefix, byte Next), int>();
+        long bits = 0;
+        int bitCount = 0;
+        int known = 257; // the last code the decoder has when it reads the next one: one behind the encoder's table
+        void Write(int code)
+        {
+            int next = Math.Min(Math.Max(known, 257) + 1, 4096) + early;
+            int width = next >= 2048 ? 12 : next >= 1024 ? 11 : next >= 512 ? 10 : 9;
+            bits = (bits << width) | (uint)code;
+            for (bitCount += width; bitCount >= 8; bitCount -= 8)
+            {
+                output.Add((byte)(bits >> (bitCount - 8)));
+            }
+
+            bits &= (1L << bitCount) - 1;
+            known++;
+        }
+
+        void Clear()
+        {
+            Write(256);
+            table.Clear();
+            known = 256; // the first code after this adds nothing to the decoder's table
+        }
+
+        Clear();
+        int current = -1;
+        foreach (byte b in data)
+        {
+            if (current < 0)
+            {
+                current = b;
+            }
+            else if (table.TryGetValue((current, b), out int longer))
+            {
+                current = longer;
+            }
+            else
+            {
+                Write(current);
+                if (table.Count < 4096 - 258)
+                {
+                    table[(current, b)] = 258 + table.Count;
+                }
+
+                if (clearWhenFull && table.Count == 4094 - 258)
+                {
+                    Clear();
+                }
+
+                current = b;
+            }
+        }
+
+        if (current >= 0)
+        {
+            Write(current);
+        }
+
+        Write(257);
+        if (bitCount > 0)
+        {
+            output.Add((byte)(bits << (8 - bitCount)));
+        }
+
+        return [.. output];
+    }
+
+    /// <summary>ASCII85 with a line break every 75 characters and the end marker.</summary>
+    public static byte[] Ascii85(byte[] data)
+    {
+        var sb = new StringBuilder();
+        for (int i = 0; i < data.Length; i += 4)
+        {
+            int n = Math.Min(4, data.Length - i);
+            uint value = 0;
+            for (int k = 0; k < 4; k++)
+            {
+                value = (value << 8) | (k < n ? data[i + k] : (byte)0);
+            }
+
+            if (value == 0 && n == 4)
+            {
+                sb.Append('z');
+            }
+            else
+            {
+                char[] group = new char[5];
+                for (int k = 4; k >= 0; k--)
+                {
+                    group[k] = (char)('!' + (value % 85));
+                    value /= 85;
+                }
+
+                sb.Append(group, 0, n + 1);
+            }
+
+            if (i % 60 == 56)
+            {
+                sb.Append('\n');
+            }
+        }
+
+        return Latin1(sb.Append("~>").ToString());
+    }
+
     /// <summary>Reserves an object number, to fill in later with <see cref="Set"/>.</summary>
     public int Reserve()
     {

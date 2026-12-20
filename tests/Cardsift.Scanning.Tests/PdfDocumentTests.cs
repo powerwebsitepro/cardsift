@@ -496,7 +496,24 @@ public class PdfDocumentTests
     [InlineData("/Filter 1 0 R", "Flate")]
     [InlineData("/Filter []", "None")]
     [InlineData("/Filter [/FlateDecode /FlateDecode]", "Other")]
-    [InlineData("/Filter /LZWDecode", "Other")]
+    [InlineData("/Filter /LZWDecode", "Lzw")]
+    [InlineData("/Filter /LZW", "Lzw")]
+    [InlineData("/Filter [/LZWDecode] /DecodeParms [null]", "Lzw")]
+    [InlineData("/Filter /LZWDecode /DecodeParms <</Predictor 1>>", "Lzw")]
+    [InlineData("/Filter /LZWDecode /DecodeParms <</Predictor 2>>", "Other")]
+    [InlineData("/Filter /ASCII85Decode", "Ascii85")]
+    [InlineData("/Filter [/A85]", "Ascii85")]
+    [InlineData("/Filter [/ASCII85Decode /LZWDecode]", "Ascii85Lzw")]
+    [InlineData("/Filter [/ASCII85Decode /LZWDecode] /DecodeParms [null <</Predictor 12>>]", "Other")]
+    [InlineData("/Filter [/ASCII85Decode /LZWDecode] /DecodeParms [<</Predictor 12>>]", "Ascii85Lzw")]
+    [InlineData("/Filter [/A85 /Fl]", "Ascii85Flate")]
+    [InlineData("/Filter [/ASCII85Decode 1 0 R]", "Ascii85Flate")]
+    [InlineData("/Filter [/ASCII85Decode /FlateDecode] /DecodeParms [null <</Predictor 12>>]", "Other")]
+    [InlineData("/Filter [/FlateDecode /ASCII85Decode]", "Other")]
+    [InlineData("/Filter [/ASCII85Decode /ASCII85Decode]", "Other")]
+    [InlineData("/Filter [/ASCII85Decode /DCTDecode]", "Other")]
+    [InlineData("/Filter [/ASCII85Decode 9 0 R]", "Other")]
+    [InlineData("/Filter [/ASCII85Decode /LZWDecode /FlateDecode]", "Other")]
     [InlineData("/Filter [/DCTDecode]", "Other")]
     [InlineData("/Filter 5", "Other")]
     [InlineData("/Filter 9 0 R", "None")]
@@ -505,6 +522,18 @@ public class PdfDocumentTests
     {
         PdfDocument doc = Load($"1 0 obj /FlateDecode endobj 2 0 obj <<{filter}>> endobj");
         Assert.Equal(expected, doc.FilterOf(doc.Dict(new PdfRef(2))!).ToString());
+    }
+
+    [Theory]
+    [InlineData("/Filter /LZWDecode", 1)]
+    [InlineData("/Filter /LZWDecode /DecodeParms <</EarlyChange 1>>", 1)]
+    [InlineData("/Filter /LZWDecode /DecodeParms <</EarlyChange 0>>", 0)]
+    [InlineData("/Filter [/ASCII85Decode /LZWDecode] /DecodeParms [null <</EarlyChange 0>>]", 0)]
+    [InlineData("/Filter [/ASCII85Decode /LZWDecode] /DecodeParms [<</EarlyChange 0>> null]", 1)]
+    public void Early_change_is_read_from_the_last_filters_parameters(string dict, int expected)
+    {
+        PdfDocument doc = Load($"2 0 obj <<{dict}>> endobj");
+        Assert.Equal(expected, doc.EarlyChange(doc.Dict(new PdfRef(2))!));
     }
 
     [Fact]
