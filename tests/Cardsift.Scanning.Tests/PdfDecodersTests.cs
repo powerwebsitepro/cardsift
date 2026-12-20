@@ -176,10 +176,13 @@ public class PdfDecodersTests
         byte[] work = new byte[PdfLzwStream.WorkSize + PdfAscii85Stream.WorkSize];
         var ascii85 = new PdfAscii85Stream(Ascii85(Lzw(Mixed(5000))), new ArraySegment<byte>(work, PdfLzwStream.WorkSize, PdfAscii85Stream.WorkSize));
         var lzw = new PdfLzwStream(ascii85, 1, new ArraySegment<byte>(work, 0, PdfLzwStream.WorkSize));
-        Assert.Equal(4000, lzw.Read(new byte[4000]));
-        Assert.True(work.AsSpan(0, PdfLzwStream.WorkSize).ContainsAnyExcept((byte)0));
-        Assert.True(work.AsSpan(PdfLzwStream.WorkSize).ContainsAnyExcept((byte)0));
-        lzw.Dispose();
+        using (lzw)
+        {
+            Assert.Equal(4000, lzw.Read(new byte[4000]));
+            Assert.True(work.AsSpan(0, PdfLzwStream.WorkSize).ContainsAnyExcept((byte)0));
+            Assert.True(work.AsSpan(PdfLzwStream.WorkSize).ContainsAnyExcept((byte)0));
+        }
+
         Assert.False(work.AsSpan().ContainsAnyExcept((byte)0));
         Assert.Equal(0, lzw.Read(new byte[10])); // and nothing more comes out
     }
