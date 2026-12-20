@@ -125,7 +125,7 @@ public class DamagedEntryTests
         [.. events.Where(e => e.Finding is not null && e.Entry == entry).Select(e => e.Finding!)];
 
     private static IEnumerable<(long, long?, TextEncodingKind)> Places(IEnumerable<Finding> findings) =>
-        findings.Select(f => (f.ByteOffset, (long?)f.Line, f.Encoding));
+        findings.Select(f => (f.ByteOffset, f.Line, f.Encoding));
 
     public static TheoryData<string, string> KindsAndEncodings()
     {
@@ -151,7 +151,7 @@ public class DamagedEntryTests
             40, ReadSize - 8, (2 * ReadSize) - 8, ReadSize + (64 << 10) - 8, Mb - 8, 2 * Mb, good - ReadSize - 60);
         (byte[] file, string? entry) = kind switch
         {
-            "gzip" => (DamagedGzip(text), (string?)null),
+            "gzip" => (DamagedGzip(text), null),
             "zip" => (DamagedZip(text), "bad.txt"),
             "gzip in a zip" => (Zip(("bad.gz", DamagedGzip(text), false)), "bad.gz"),
             _ => (Zip(("inner.zip", DamagedZip(text), false)), "inner.zip > bad.txt"),
