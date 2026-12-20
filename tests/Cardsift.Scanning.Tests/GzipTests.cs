@@ -111,7 +111,7 @@ public class GzipTests
         ScanResult r = Run(t);
 
         Assert.Equal(ScanStatus.Complete, r.Status);
-        Assert.Equal(1, r.Findings); // in the first 1 MB, reported before the checksum at the end is checked
+        Assert.Equal(1, r.Findings); // at the start, long before the checksum at the end is checked
         Assert.Equal(1, r.NotScanned);
         Assert.Equal(1, r.ArchivesOpened);
         Assert.Equal(0, r.ArchiveEntriesScanned);

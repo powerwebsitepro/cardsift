@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Runtime.ExceptionServices;
 
 namespace Cardsift.Scanning;
 
@@ -21,6 +22,9 @@ internal sealed partial class FileScanner
     /// same data do. Archives inside count against the same limit.
     /// </summary>
     internal const long MaxExpansion = 1100;
+
+    // How much of a compressed entry is passed to the detector at a time.
+    private const int EntryBlockSize = 64 << 10;
 
     // Per ZIP or gzip file on disk: the most its contents may expand to, how much they have, and what was read.
     private long _budget;
@@ -181,7 +185,9 @@ internal sealed partial class FileScanner
 
                 using (data)
                 {
-                    switch (ReadEntry(data, name, depth, onEvent, pause, cancellation))
+                    // Data stored uncompressed can't turn out damaged, so it's read in large reads: each one goes to the disk.
+                    bool stored = data is not DeflateStream && entry.CompressedLength == entry.Length;
+                    switch (ReadEntry(data, stored ? _buffer.Count : InflateRead, name, depth, onEvent, pause, cancellation))
                     {
                         case EntryOutcome.Read:
                             _entries++;
@@ -205,26 +211,29 @@ internal sealed partial class FileScanner
 
     /// <summary>
     /// Reads one decompressed entry (<paramref name="name"/> is <see langword="null"/> for a gzip file on disk, which
-    /// holds one), checking its first bytes like a file on disk. Decompressed bytes count against the archive's
-    /// expansion limit.
+    /// holds one), <paramref name="readSize"/> bytes at a time, checking its first bytes like a file on disk.
+    /// Decompressed bytes count against the archive's expansion limit. When the data turns out damaged, can't be read
+    /// any further or goes past that limit, what was read before that is scanned as if the entry ended there.
     /// </summary>
-    private EntryOutcome ReadEntry(Stream data, string? name, int depth, Action<FileEvent> onEvent, ScanPause? pause,
-        CancellationToken cancellation)
+    private EntryOutcome ReadEntry(Stream data, int readSize, string? name, int depth, Action<FileEvent> onEvent,
+        ScanPause? pause, CancellationToken cancellation)
     {
         _session.Reset();
         _findings.Clear();
         bool first = true;
         try
         {
-            int n;
-            while ((n = data.Read(_storage, _buffer.Offset, _buffer.Count)) > 0)
+            EntryBlock block;
+            do
             {
-                if (_expanded + n > _budget)
+                // One read is enough to see what the entry is: an image isn't decompressed any further.
+                block = ReadBlock(data, first ? 1 : EntryBlockSize, readSize);
+                int n = block.Length;
+                if (n == 0)
                 {
-                    return EntryOutcome.TooLarge;
+                    break;
                 }
 
-                _expanded += n;
                 if (first)
                 {
                     first = false;
@@ -271,19 +280,66 @@ internal sealed partial class FileScanner
                 cancellation.ThrowIfCancellationRequested();
                 pause?.WaitWhilePaused(cancellation);
             }
+            while (block.End is null && block.Error is null);
 
             _session.Complete(_findings);
             Emit(onEvent, name);
-            return EntryOutcome.Read;
+            block.Error?.Throw();
+            return block.End ?? EntryOutcome.Read;
         }
         catch (InvalidDataException)
         {
-            _findings.Clear();
+            _findings.Clear(); // an archive inside whose own data is damaged: ReadBlock handles this entry's
             return EntryOutcome.Damaged;
         }
         finally
         {
             _session.Reset();
+        }
+    }
+
+    /// <summary>
+    /// What <see cref="ReadBlock"/> read. <paramref name="End"/> is set when there's no more to read, and why;
+    /// <paramref name="Error"/> when the file on disk couldn't be read any further.
+    /// </summary>
+    private readonly record struct EntryBlock(int Length, EntryOutcome? End, ExceptionDispatchInfo? Error);
+
+    /// <summary>
+    /// Reads at least <paramref name="atLeast"/> bytes of an entry into the read buffer, or up to its end, and counts
+    /// them against the expansion limit. Compressed data needs a small <paramref name="readSize"/>, because a read that
+    /// runs into damaged data gives nothing; what the reads before it gave is kept.
+    /// </summary>
+    private EntryBlock ReadBlock(Stream data, int atLeast, int readSize)
+    {
+        int length = 0;
+        try
+        {
+            while (length < atLeast)
+            {
+                int n = data.Read(_storage, _buffer.Offset + length, Math.Min(readSize, _buffer.Count - length));
+                if (n == 0)
+                {
+                    return new EntryBlock(length, EntryOutcome.Read, null);
+                }
+
+                if (_expanded + n > _budget)
+                {
+                    return new EntryBlock(length, EntryOutcome.TooLarge, null);
+                }
+
+                _expanded += n;
+                length += n;
+            }
+
+            return new EntryBlock(length, null, null);
+        }
+        catch (InvalidDataException)
+        {
+            return new EntryBlock(length, EntryOutcome.Damaged, null);
+        }
+        catch (Exception ex) when (BelongsToFile(ex))
+        {
+            return new EntryBlock(length, null, ExceptionDispatchInfo.Capture(ex));
         }
     }
 

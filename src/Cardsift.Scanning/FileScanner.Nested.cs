@@ -76,7 +76,7 @@ internal sealed partial class FileScanner
             _buffer.AsSpan(0, n).CopyTo(start.Segment);
             using var joined = new JoinedStream(start.Segment[..n], data);
             using var gzip = new GZipStream(joined, CompressionMode.Decompress, leaveOpen: true);
-            EntryOutcome outcome = ReadEntry(gzip, name, 1, onEvent, pause, cancellation);
+            EntryOutcome outcome = ReadEntry(gzip, InflateRead, name, 1, onEvent, pause, cancellation);
             if (outcome != EntryOutcome.Damaged)
             {
                 _nestedOpened++;
