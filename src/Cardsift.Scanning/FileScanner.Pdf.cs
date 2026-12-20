@@ -418,7 +418,7 @@ internal sealed partial class FileScanner
             string name = PdfPart("object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture));
             using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
             using Stream data = filter == PdfFilter.None ? input : Decompressor(input, file.AsSpan(s.Start, s.Length));
-            switch (ReadEntry(data, name, _pdfDepth, onEvent, pause, cancellation))
+            switch (ReadEntry(data, InflateRead, name, _pdfDepth, onEvent, pause, cancellation))
             {
                 case EntryOutcome.Damaged:
                     _pdfDamagedFirst ??= name;

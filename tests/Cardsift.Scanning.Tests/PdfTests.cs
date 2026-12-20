@@ -705,10 +705,22 @@ public class PdfTests
         Assert.DoesNotContain(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
         Assert.Equal(kind == "damaged", events.Any(e => e.Reason == NotScannedReason.Damaged));
         Assert.Equal(0, scanner.PdfRepeated);
-        if (kind != "damaged") // the third pass reads it in one go, so it gets nothing from a damaged map
-        {
-            Assert.InRange(result.Bytes, size * 9L / 10, size * 11L / 10); // the third pass; the fonts' copy doesn't count
-        }
+        Assert.InRange(result.Bytes, size * 9L / 10, size * 11L / 10); // the third pass; the fonts' copy doesn't count
+    }
+
+    [Fact]
+    public void Text_before_the_damage_in_a_stream_read_in_the_third_pass_is_scanned()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        byte[] text = [.. Latin1($"card {TestCards.GeneratedVisa}\n"), .. Padded([], 100_000)];
+        int attached = AddRawStream(b, "/Type /EmbeddedFile /Filter /FlateDecode", FlateDamagedAtTheEnd(text));
+        List<FileEvent> events = Events(b.Build(b.Pages(F1, c)), () => new FileScanner());
+        FileEvent found = Assert.Single(events, e => e.Finding is not null);
+        Assert.Equal($"object {attached}", found.Entry);
+        Assert.Equal(5, found.Finding!.ByteOffset);
+        Assert.Equal(NotScannedReason.Damaged, Assert.Single(events, e => e.Finding is null).Reason);
     }
 
     [Fact]
