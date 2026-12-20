@@ -10,7 +10,7 @@ public class PdfFontTests
     {
         byte[] file = b.Build(number);
         var doc = PdfDocument.Load(file, CancellationToken.None);
-        return PdfFont.Load(doc, doc.Dict(new PdfRef(number))!, s => file.AsSpan(s.Start, s.Length).ToArray());
+        return PdfFont.Load(doc, doc.Dict(new PdfRef(number))!, new PdfCMaps(s => file.AsSpan(s.Start, s.Length).ToArray()));
     }
 
     private static PdfFont Font(string dict, Action<PdfBuilder>? more = null)
@@ -510,7 +510,7 @@ public class PdfFontTests
         int number = b.Add($"<</Subtype /Type1 /ToUnicode {map} 0 R>>");
         byte[] file = b.Build(number);
         var doc = PdfDocument.Load(file, CancellationToken.None);
-        PdfFont f = PdfFont.Load(doc, doc.Dict(new PdfRef(number))!, _ => null);
+        PdfFont f = PdfFont.Load(doc, doc.Dict(new PdfRef(number))!, new PdfCMaps(_ => null));
         Assert.Equal("1", f.Text(0x31));
     }
 
@@ -524,16 +524,62 @@ public class PdfFontTests
         byte[] file = b.Build(number);
         var doc = PdfDocument.Load(file, CancellationToken.None);
         var decoded = new List<byte[]>();
-        PdfFont f = PdfFont.Load(doc, doc.Dict(new PdfRef(number))!, s =>
+        PdfFont f = PdfFont.Load(doc, doc.Dict(new PdfRef(number))!, new PdfCMaps(s =>
         {
             byte[] d = file.AsSpan(s.Start, s.Length).ToArray();
             decoded.Add(d);
             return d;
-        });
+        }));
 
         Assert.Equal(2, decoded.Count);
         Assert.All(decoded, d => Assert.True(d.All(x => x == 0)));
         Assert.Equal("X", f.Text(0x31));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Map_that_fonts_share_is_decoded_once_even_when_it_cant_be(bool works)
+    {
+        var b = new PdfBuilder();
+        int map = b.AddStream("", Latin1(CMap("1 beginbfchar <31> <0058> endbfchar")), filter: null);
+        int[] numbers = [.. Enumerable.Range(0, 20).Select(_ => b.Add($"<</Subtype /Type1 /ToUnicode {map} 0 R>>"))];
+        byte[] file = b.Build(numbers[0]);
+        var doc = PdfDocument.Load(file, CancellationToken.None);
+        int decoded = 0;
+        var maps = new PdfCMaps(s =>
+        {
+            decoded++;
+            return works ? file.AsSpan(s.Start, s.Length).ToArray() : null;
+        });
+
+        Assert.All(numbers, n => Assert.Equal(works ? "X" : "1", PdfFont.Load(doc, doc.Dict(new PdfRef(n))!, maps).Text(0x31)));
+        Assert.Equal(1, decoded);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Map_shared_by_different_kinds_of_font_serves_each(bool encodingFirst)
+    {
+        // As /Encoding it gives only its code space; as a simple font's /ToUnicode, only its text.
+        var b = new PdfBuilder();
+        int map = b.AddStream("", Latin1(CMap("1 begincodespacerange <000000> <FFFFFF> endcodespacerange 1 beginbfchar <31> <0058> endbfchar")), filter: null);
+        int encoding = b.Add($"<</Subtype /Type0 /Encoding {map} 0 R>>");
+        int simple = b.Add($"<</Subtype /Type1 /ToUnicode {map} 0 R>>");
+        int toUnicode = b.Add($"<</Subtype /Type0 /Encoding /Identity-H /ToUnicode {map} 0 R>>");
+        byte[] file = b.Build(encoding);
+        var doc = PdfDocument.Load(file, CancellationToken.None);
+        var maps = new PdfCMaps(s => file.AsSpan(s.Start, s.Length).ToArray());
+        int[] order = encodingFirst ? [encoding, simple, toUnicode] : [toUnicode, simple, encoding];
+        Dictionary<int, PdfFont> fonts = order.ToDictionary(n => n, n => PdfFont.Load(doc, doc.Dict(new PdfRef(n))!, maps));
+
+        Assert.Equal([(3, 0x31u)], Codes(fonts[encoding], 0, 0, 0x31));
+        Assert.Null(fonts[encoding].Text(0x31));
+        Assert.Equal([(1, 0x31u)], Codes(fonts[simple], 0x31));
+        Assert.Equal("X", fonts[simple].Text(0x31));
+        Assert.Equal([(3, 0x31u)], Codes(fonts[toUnicode], 0, 0, 0x31));
+        Assert.Equal("X", fonts[toUnicode].Text(0x31));
     }
 
     [Fact]

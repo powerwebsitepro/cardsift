@@ -9,9 +9,9 @@ namespace Cardsift.Scanning;
 /// detection session, so a number can't run from one entry into the next and line numbers count from the start of
 /// each entry. Nothing is extracted to disk. The decompressor keeps the last 32 KB it produced in its own memory,
 /// which isn't locked or cleared (design.md, section 5).</para>
-/// <para>Entries are checked like files on disk: images, video, audio and fonts are skipped, a PDF is scanned raw and
-/// listed as a container, and a ZIP or gzip file inside is opened, one level deep (see FileScanner.Nested.cs). Other
-/// archives inside are listed as containers.</para>
+/// <para>Entries are checked like files on disk: images, video, audio and fonts are skipped, a PDF is opened like one
+/// on disk (see FileScanner.Pdf.cs), and a ZIP or gzip file inside is opened, one level deep (see
+/// FileScanner.Nested.cs). Other archives inside are listed as containers.</para>
 /// </remarks>
 internal sealed partial class FileScanner
 {
@@ -59,10 +59,16 @@ internal sealed partial class FileScanner
         _entries = 0;
         _nestedOpened = 0;
         _nestedNotLocked = 0;
+        _pdfsOpened = 0;
+        _pdfPages = 0;
+        _pdfCopied = 0;
+        PdfRepeated = 0;
+        _repeatsSpent = false;
     }
 
-    private FileScanResult ArchiveResult() => new(FileOutcome.Scanned, _expanded, IsOpenedArchive: true,
-        ArchiveEntries: _entries, NestedArchives: _nestedOpened, NestedNotLocked: _nestedNotLocked);
+    private FileScanResult ArchiveResult() => new(FileOutcome.Scanned, _expanded - _pdfCopied, IsOpenedArchive: true,
+        ArchiveEntries: _entries, NestedArchives: _nestedOpened, NestedNotLocked: _nestedNotLocked,
+        PdfsInside: _pdfsOpened, PdfPages: _pdfPages);
 
     private FileScanResult ReadZip(Stream stream, Action<FileEvent> onEvent, ScanPause? pause,
         CancellationToken cancellation, ref int used)
@@ -175,7 +181,7 @@ internal sealed partial class FileScanner
 
                 using (data)
                 {
-                    switch (ReadEntry(data, name, depth, entry.Length, onEvent, pause, cancellation))
+                    switch (ReadEntry(data, name, depth, onEvent, pause, cancellation))
                     {
                         case EntryOutcome.Read:
                             _entries++;
@@ -200,11 +206,10 @@ internal sealed partial class FileScanner
     /// <summary>
     /// Reads one decompressed entry (<paramref name="name"/> is <see langword="null"/> for a gzip file on disk, which
     /// holds one), checking its first bytes like a file on disk. Decompressed bytes count against the archive's
-    /// expansion limit. <paramref name="sizeHint"/> is the size the ZIP states for the entry (0 when unknown); it's
-    /// only used to size the buffer for a ZIP inside.
+    /// expansion limit.
     /// </summary>
-    private EntryOutcome ReadEntry(Stream data, string? name, int depth, long sizeHint, Action<FileEvent> onEvent,
-        ScanPause? pause, CancellationToken cancellation)
+    private EntryOutcome ReadEntry(Stream data, string? name, int depth, Action<FileEvent> onEvent, ScanPause? pause,
+        CancellationToken cancellation)
     {
         _session.Reset();
         _findings.Clear();
@@ -233,7 +238,7 @@ internal sealed partial class FileScanner
                     {
                         if (depth == 0 && ContainerFormats.IsZip(start))
                         {
-                            return ReadInnerZip(data, n, name, sizeHint, onEvent, pause, cancellation);
+                            return ReadInnerZip(data, n, name, onEvent, pause, cancellation);
                         }
 
                         if (depth == 0 && ContainerFormats.IsGzip(start))
@@ -247,7 +252,17 @@ internal sealed partial class FileScanner
 
                     if (ContainerFormats.IsPdf(start))
                     {
-                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // scanned raw, like a PDF on disk
+                        if (!_inPdf)
+                        {
+                            if (ReadInnerPdf(data, n, name, depth, onEvent, pause, cancellation) is { } pdf)
+                            {
+                                return pdf;
+                            }
+
+                            continue; // not opened: the start is scanned raw, and the rest below
+                        }
+
+                        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // a PDF in a PDF: scanned raw
                     }
                 }
 

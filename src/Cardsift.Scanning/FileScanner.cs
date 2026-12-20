@@ -11,7 +11,7 @@ internal enum FileOutcome
     Error,
 }
 
-internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0, long NestedArchives = 0, long NestedNotLocked = 0, bool IsPdf = false, long PdfPages = 0, bool PdfNotLocked = false);
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0, long NestedArchives = 0, long NestedNotLocked = 0, bool IsPdf = false, long PdfPages = 0, bool PdfNotLocked = false, long PdfsInside = 0);
 
 /// <summary>
 /// Scans one file at a time with one reusable, pinned read buffer and one detection session.
