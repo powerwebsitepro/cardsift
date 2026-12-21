@@ -1,6 +1,6 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Measures whether two new tests slow the scanner's mutation testing down. Each run mutates one file, with and
-# without a suspect test. Started by hand (workflow_dispatch) with this branch as the ref. It has no
+# Finds which scanner files hold the mutants that slowed the nightly down: each job mutates one file (the last,
+# the files not listed). Started by hand (workflow_dispatch) with this branch as the ref. It has no
 # "Open issue on failure" job, so it can't open or update an issue.
 name: Nightly
 
@@ -12,37 +12,41 @@ permissions:
 
 jobs:
   stryker-diag:
-    name: "Stryker ${{ matrix.run }}: ${{ matrix.file }}${{ matrix.filter != '' && ' (filtered)' || '' }} @ ${{ matrix.ref }}"
+    name: "Stryker ${{ matrix.run }}"
     runs-on: windows-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
-          - run: A
-            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: PdfDecoders.cs
-            filter: ""
-          - run: B
-            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: PdfDecoders.cs
-            filter: "FullyQualifiedName!=Cardsift.Scanning.Tests.PdfDecodersTests.Longest_lzw_string_fits"
-          - run: C
-            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: PdfLexer.cs
-            filter: ""
-          - run: D
-            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: PdfLexer.cs
-            filter: "FullyQualifiedName!=Cardsift.Scanning.Tests.PdfInArchiveTests.Damaged_zips_holding_pdfs_never_crash_the_scanner"
-          - run: E
-            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: PdfLexer.cs
-            filter: ""
+          - run: FileScanner.Pdf
+            file: "**/FileScanner.Pdf.cs"
+          - run: PdfDocument
+            file: "**/PdfDocument.cs"
+          - run: PdfText
+            file: "**/PdfText.cs"
+          - run: PdfSecurity
+            file: "**/PdfSecurity.cs"
+          - run: PdfFont
+            file: "**/PdfFont.cs"
+          - run: PdfCMap
+            file: "**/PdfCMap.cs"
+          - run: FileScanner.Zip
+            file: "**/FileScanner.Zip.cs"
+          - run: FileScanner.Nested
+            file: "**/FileScanner.Nested.cs"
+          - run: FileScanner.Gzip
+            file: "**/FileScanner.Gzip.cs"
+          - run: FileScanner
+            file: "**/FileScanner.cs"
+          - run: Scanner
+            file: "**/Scanner.cs"
+          - run: rest
+            file: "**/*.cs;!**/FileScanner.Pdf.cs;!**/PdfDocument.cs;!**/PdfText.cs;!**/PdfSecurity.cs;!**/PdfFont.cs;!**/PdfCMap.cs;!**/FileScanner.Zip.cs;!**/FileScanner.Nested.cs;!**/FileScanner.Gzip.cs;!**/FileScanner.cs;!**/Scanner.cs;!**/PdfDecoders.cs;!**/PdfLexer.cs"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.ref }}
+          ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -56,13 +60,13 @@ jobs:
         working-directory: tests/Cardsift.Scanning.Tests
         shell: pwsh
         env:
-          MUTATE: "**/${{ matrix.file }}"
-          FILTER: ${{ matrix.filter }}
+          MUTATE: ${{ matrix.file }}
         run: |
-          $sargs = @('--config-file', '../../stryker-config.scanning.json', '--mutate', $env:MUTATE,
+          $sargs = @('--config-file', '../../stryker-config.scanning.json')
+          foreach ($m in $env:MUTATE -split ';') { $sargs += @('--mutate', $m) }
+          $sargs += @(
             '--reporter', 'dots', '--reporter', 'json', '--reporter', 'progress',
             '--concurrency', '2', '--break-at', '0', '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file')
-          if ($env:FILTER) { $sargs += @('--test-case-filter', $env:FILTER) }
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/stryker-diag" | Out-Null
           $sw = [Diagnostics.Stopwatch]::StartNew()
           dotnet stryker @sargs
@@ -76,25 +80,37 @@ jobs:
         env:
           RUN: ${{ matrix.run }}
           FILE: ${{ matrix.file }}
-          FILTER: ${{ matrix.filter }}
-          REF: ${{ matrix.ref }}
         run: |
+          # Printed to the job log as well as the summary: the log can be read where the artifact can't.
           $out = "$env:GITHUB_WORKSPACE/stryker-diag"
           $report = Get-ChildItem $out -Recurse -Filter mutation-report.json -ErrorAction SilentlyContinue | Select-Object -First 1
-          $lines = @("### Run $env:RUN: $env:FILE @ $($env:REF.Substring(0,7))", "Filter: ``$($env:FILTER)``", "")
+          $lines = @("### Run $env:RUN", "Mutated: ``$($env:FILE)``", "")
           $wall = Get-Content "$out/walltime.txt" -ErrorAction SilentlyContinue
           if ($wall) { $lines += "$wall", "" }
-          $log = Get-ChildItem $out -Recurse -Filter *.txt -ErrorAction SilentlyContinue | Where-Object Name -ne 'walltime.txt' | Get-Content -ErrorAction SilentlyContinue
-          $lines += ($log | Select-String -Pattern 'Capture mutant coverage|mutants got status|will be tested|Time Elapsed|final mutation score' | ForEach-Object { "    $($_.Line.Trim())" })
+          $log = Get-ChildItem "$out/logs" -Filter *.txt -ErrorAction SilentlyContinue | Get-Content -ErrorAction SilentlyContinue
+          $lines += ($log | Select-String -Pattern 'Capture mutant coverage|mutants got status|will be tested|Time Elapsed|final mutation score|tests are failing|[Ff]ailed test|failing test' |
+            ForEach-Object { "    $($_.Line.Trim())" })
           if ($report) {
-            $mutants = (Get-Content $report.FullName -Raw | ConvertFrom-Json).files.PSObject.Properties.Value | ForEach-Object { $_.mutants }
+            $files = (Get-Content $report.FullName -Raw | ConvertFrom-Json).files
+            $mutants = foreach ($f in $files.PSObject.Properties) {
+              foreach ($m in $f.Value.mutants) {
+                [pscustomobject]@{ file = Split-Path $f.Name -Leaf; line = $m.location.start.line; id = $m.id
+                  mutator = $m.mutatorName; status = $m.status }
+              }
+            }
             $lines += "", "| Status | Count |", "|---|---|"
             $lines += ($mutants | Group-Object status | Sort-Object Name | ForEach-Object { "| $($_.Name) | $($_.Count) |" })
-            $mutants | Select-Object id, mutatorName, status, @{n='line';e={$_.location.start.line}} |
-              Export-Csv "$out/mutants.csv" -NoTypeInformation
+            $lines += "", "Timeouts per file:"
+            $lines += ($mutants | Where-Object status -eq 'Timeout' | Group-Object file | Sort-Object Count -Descending |
+              ForEach-Object { "    $($_.Name): $($_.Count)" })
+            $lines += "", "Timed-out mutants (file:line mutator):"
+            $lines += ($mutants | Where-Object status -eq 'Timeout' | Sort-Object file, line |
+              ForEach-Object { "    $($_.file):$($_.line) $($_.mutator)" })
+            $mutants | Export-Csv "$out/mutants.csv" -NoTypeInformation
           } else {
             $lines += "", "No mutation report was written."
           }
+          $lines | Write-Output
           $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
       - name: Upload results
