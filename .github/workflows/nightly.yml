@@ -1,6 +1,6 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Checks which test classes slowed Stryker's coverage run: times it after #87 without PdfInArchiveTests, after #89
-# without DamagedEntryTests and today without both, twice each, mutating one small file. Started by hand (workflow_dispatch) with this branch as the ref. It has no
+# Full scanner mutation run at today's commit (a38af85) without PdfInArchiveTests and DamagedEntryTests, to see
+# whether it fits the time limit and what it does to the mutation score. Started by hand (workflow_dispatch) with this branch as the ref. It has no
 # "Open issue on failure" job, so it can't open or update an issue.
 name: Nightly
 
@@ -14,39 +14,14 @@ jobs:
   stryker-diag:
     name: "Stryker ${{ matrix.run }}"
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
-          - run: pr87-noPdfInArchive-1
-            ref: 9a48c46ec623d4e6245fd1dff1fac7ecc48ee1b5
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests"
-          - run: pr87-noPdfInArchive-2
-            ref: 9a48c46ec623d4e6245fd1dff1fac7ecc48ee1b5
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests"
-          - run: pr89-noDamagedEntry-1
-            ref: 54f261ce6bb4849b3cd5b74f76fa651377375d78
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
-          - run: pr89-noDamagedEntry-2
-            ref: 54f261ce6bb4849b3cd5b74f76fa651377375d78
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
-          - run: today-noBoth-1
+          - run: full-filtered
             ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
-          - run: today-noBoth-2
-            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: "**/SizeEstimate.cs"
+            file: "**/*.cs"
             verbosity: info
             filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
     steps:
@@ -109,6 +84,11 @@ jobs:
             }
             $lines += "", "| Status | Count |", "|---|---|"
             $lines += ($mutants | Group-Object status | Sort-Object Name | ForEach-Object { "| $($_.Name) | $($_.Count) |" })
+            $lines += "", "Per file (killed, survived, timeout, no coverage):"
+            $lines += ($mutants | Group-Object file | Sort-Object Name | ForEach-Object {
+              $g = $_.Group | Group-Object status -AsHashTable
+              $c = { param($k) if ($g -and $g[$k]) { $g[$k].Count } else { 0 } }
+              "    $($_.Name): $(& $c 'Killed') $(& $c 'Survived') $(& $c 'Timeout') $(& $c 'NoCoverage')" })
             $lines += "", "Timeouts per file:"
             $lines += ($mutants | Where-Object status -eq 'Timeout' | Group-Object file | Sort-Object Count -Descending |
               ForEach-Object { "    $($_.Name): $($_.Count)" })
