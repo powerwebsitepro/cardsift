@@ -1,6 +1,6 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Finds which scanner files hold the mutants that slowed the nightly down: each job mutates one file (the last,
-# the files not listed). Started by hand (workflow_dispatch) with this branch as the ref. It has no
+# Compares the slowest scanner files at the Dec 19 commit (671f9e6) with today's (a38af85), with debug logging
+# for PdfFont.cs. Started by hand (workflow_dispatch) with this branch as the ref. It has no
 # "Open issue on failure" job, so it can't open or update an issue.
 name: Nightly
 
@@ -19,34 +19,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: FileScanner.Pdf
-            file: "**/FileScanner.Pdf.cs"
-          - run: PdfDocument
-            file: "**/PdfDocument.cs"
-          - run: PdfText
-            file: "**/PdfText.cs"
-          - run: PdfSecurity
-            file: "**/PdfSecurity.cs"
-          - run: PdfFont
+          - run: PdfFont-dec19
+            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
             file: "**/PdfFont.cs"
-          - run: PdfCMap
-            file: "**/PdfCMap.cs"
-          - run: FileScanner.Zip
-            file: "**/FileScanner.Zip.cs"
-          - run: FileScanner.Nested
-            file: "**/FileScanner.Nested.cs"
-          - run: FileScanner.Gzip
-            file: "**/FileScanner.Gzip.cs"
-          - run: FileScanner
-            file: "**/FileScanner.cs"
-          - run: Scanner
-            file: "**/Scanner.cs"
-          - run: rest
+            verbosity: debug
+          - run: PdfFont-today
+            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
+            file: "**/PdfFont.cs"
+            verbosity: debug
+          - run: PdfDocument-dec19
+            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
+            file: "**/PdfDocument.cs"
+            verbosity: info
+          - run: FileScanner.Pdf-dec19
+            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
+            file: "**/FileScanner.Pdf.cs"
+            verbosity: info
+          - run: PdfText-dec19
+            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
+            file: "**/PdfText.cs"
+            verbosity: info
+          - run: rest-dec19
+            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
             file: "**/*.cs;!**/FileScanner.Pdf.cs;!**/PdfDocument.cs;!**/PdfText.cs;!**/PdfSecurity.cs;!**/PdfFont.cs;!**/PdfCMap.cs;!**/FileScanner.Zip.cs;!**/FileScanner.Nested.cs;!**/FileScanner.Gzip.cs;!**/FileScanner.cs;!**/Scanner.cs;!**/PdfDecoders.cs;!**/PdfLexer.cs"
+            verbosity: info
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
+          ref: ${{ matrix.ref }}
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -61,12 +61,13 @@ jobs:
         shell: pwsh
         env:
           MUTATE: ${{ matrix.file }}
+          VERBOSITY: ${{ matrix.verbosity }}
         run: |
           $sargs = @('--config-file', '../../stryker-config.scanning.json')
           foreach ($m in $env:MUTATE -split ';') { $sargs += @('--mutate', $m) }
           $sargs += @(
             '--reporter', 'dots', '--reporter', 'json', '--reporter', 'progress',
-            '--concurrency', '2', '--break-at', '0', '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file')
+            '--concurrency', '2', '--break-at', '0', '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file', '--verbosity', $env:VERBOSITY)
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/stryker-diag" | Out-Null
           $sw = [Diagnostics.Stopwatch]::StartNew()
           dotnet stryker @sargs
@@ -110,7 +111,10 @@ jobs:
           } else {
             $lines += "", "No mutation report was written."
           }
+          $trace = $log | Select-String -Pattern 'timeout|static|failed|failing' -CaseSensitive:$false | Select-Object -First 3000
           $lines | Write-Output
+          '--- Log file lines about timeouts, static mutants and failing tests (up to 3000) ---' | Write-Output
+          $trace | ForEach-Object { $_.Line } | Write-Output
           $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
       - name: Upload results
