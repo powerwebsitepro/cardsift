@@ -1,6 +1,6 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Finds which PR slowed Stryker's coverage run: times it at Dec 19's commit and after #87, #89 and #90, twice each,
-# mutating one small file. Started by hand (workflow_dispatch) with this branch as the ref. It has no
+# Checks which test classes slowed Stryker's coverage run: times it after #87 without PdfInArchiveTests, after #89
+# without DamagedEntryTests and today without both, twice each, mutating one small file. Started by hand (workflow_dispatch) with this branch as the ref. It has no
 # "Open issue on failure" job, so it can't open or update an issue.
 name: Nightly
 
@@ -19,38 +19,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: dec19-1
-            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-          - run: dec19-2
-            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/SizeEstimate.cs"
-            verbosity: info
-          - run: pr87-1
+          - run: pr87-noPdfInArchive-1
             ref: 9a48c46ec623d4e6245fd1dff1fac7ecc48ee1b5
             file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: pr87-2
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests"
+          - run: pr87-noPdfInArchive-2
             ref: 9a48c46ec623d4e6245fd1dff1fac7ecc48ee1b5
             file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: pr89-1
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests"
+          - run: pr89-noDamagedEntry-1
             ref: 54f261ce6bb4849b3cd5b74f76fa651377375d78
             file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: pr89-2
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
+          - run: pr89-noDamagedEntry-2
             ref: 54f261ce6bb4849b3cd5b74f76fa651377375d78
             file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: pr90-1
-            ref: a67711fa0d1fc9a14623cb07dbfc10390d8633be
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
+          - run: today-noBoth-1
+            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
             file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: pr90-2
-            ref: a67711fa0d1fc9a14623cb07dbfc10390d8633be
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
+          - run: today-noBoth-2
+            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
             file: "**/SizeEstimate.cs"
             verbosity: info
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,12 +68,14 @@ jobs:
         env:
           MUTATE: ${{ matrix.file }}
           VERBOSITY: ${{ matrix.verbosity }}
+          FILTER: ${{ matrix.filter }}
         run: |
           $sargs = @('--config-file', '../../stryker-config.scanning.json')
           foreach ($m in $env:MUTATE -split ';') { $sargs += @('--mutate', $m) }
           $sargs += @(
             '--reporter', 'dots', '--reporter', 'json', '--reporter', 'progress',
             '--concurrency', '2', '--break-at', '0', '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file', '--verbosity', $env:VERBOSITY)
+          if ($env:FILTER) { $sargs += @('--test-case-filter', $env:FILTER) }
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/stryker-diag" | Out-Null
           $sw = [Diagnostics.Stopwatch]::StartNew()
           dotnet stryker @sargs
