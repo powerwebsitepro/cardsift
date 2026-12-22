@@ -1,6 +1,6 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Compares the slowest scanner files at the Dec 19 commit (671f9e6) with today's (a38af85), with debug logging
-# for PdfFont.cs. Started by hand (workflow_dispatch) with this branch as the ref. It has no
+# Finds which PR slowed Stryker's coverage run: times it at Dec 19's commit and after #87, #89 and #90, twice each,
+# mutating one small file. Started by hand (workflow_dispatch) with this branch as the ref. It has no
 # "Open issue on failure" job, so it can't open or update an issue.
 name: Nightly
 
@@ -14,34 +14,42 @@ jobs:
   stryker-diag:
     name: "Stryker ${{ matrix.run }}"
     runs-on: windows-latest
-    timeout-minutes: 180
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - run: PdfFont-dec19
+          - run: dec19-1
             ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/PdfFont.cs"
-            verbosity: debug
-          - run: PdfFont-today
-            ref: a38af858baf9a4a2f8f643d8c82f2d4a61f44870
-            file: "**/PdfFont.cs"
-            verbosity: debug
-          - run: PdfDocument-dec19
-            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/PdfDocument.cs"
+            file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: FileScanner.Pdf-dec19
+          - run: dec19-2
             ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/FileScanner.Pdf.cs"
+            file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: PdfText-dec19
-            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/PdfText.cs"
+          - run: pr87-1
+            ref: 9a48c46ec623d4e6245fd1dff1fac7ecc48ee1b5
+            file: "**/SizeEstimate.cs"
             verbosity: info
-          - run: rest-dec19
-            ref: 671f9e63b09e798b8e4174b42fbaec384ba5f234
-            file: "**/*.cs;!**/FileScanner.Pdf.cs;!**/PdfDocument.cs;!**/PdfText.cs;!**/PdfSecurity.cs;!**/PdfFont.cs;!**/PdfCMap.cs;!**/FileScanner.Zip.cs;!**/FileScanner.Nested.cs;!**/FileScanner.Gzip.cs;!**/FileScanner.cs;!**/Scanner.cs;!**/PdfDecoders.cs;!**/PdfLexer.cs"
+          - run: pr87-2
+            ref: 9a48c46ec623d4e6245fd1dff1fac7ecc48ee1b5
+            file: "**/SizeEstimate.cs"
+            verbosity: info
+          - run: pr89-1
+            ref: 54f261ce6bb4849b3cd5b74f76fa651377375d78
+            file: "**/SizeEstimate.cs"
+            verbosity: info
+          - run: pr89-2
+            ref: 54f261ce6bb4849b3cd5b74f76fa651377375d78
+            file: "**/SizeEstimate.cs"
+            verbosity: info
+          - run: pr90-1
+            ref: a67711fa0d1fc9a14623cb07dbfc10390d8633be
+            file: "**/SizeEstimate.cs"
+            verbosity: info
+          - run: pr90-2
+            ref: a67711fa0d1fc9a14623cb07dbfc10390d8633be
+            file: "**/SizeEstimate.cs"
             verbosity: info
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,10 +119,7 @@ jobs:
           } else {
             $lines += "", "No mutation report was written."
           }
-          $trace = $log | Select-String -Pattern 'timeout|static|failed|failing' -CaseSensitive:$false | Select-Object -First 3000
           $lines | Write-Output
-          '--- Log file lines about timeouts, static mutants and failing tests (up to 3000) ---' | Write-Output
-          $trace | ForEach-Object { $_.Line } | Write-Output
           $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
       - name: Upload results
