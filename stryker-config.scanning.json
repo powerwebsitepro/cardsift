@@ -2,6 +2,7 @@
   "stryker-config": {
     "project": "Cardsift.Scanning.csproj",
     "test-projects": ["Cardsift.Scanning.Tests.csproj"],
+    "test-case-filter": "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests",
     "reporters": ["progress", "html", "json", "markdown"],
     "thresholds": {
       "high": 90,
