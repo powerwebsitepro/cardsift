@@ -1,8 +1,7 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Checks the narrower scanner mutation filter: leaves out only the two PdfInArchiveTests tests that made Stryker's
-# coverage run slow, three times, against all tests and the two classes alone. Mutates one small file at main
-# (4d2ab1c) and times the coverage capture.
-# Started by hand (workflow_dispatch) with this branch as the ref. It has no "Open issue on failure" job.
+# Full scanner mutation run at main (4d2ab1c) leaving out only the two slow PdfInArchiveTests tests, to see whether
+# it fits the time limit and how much mutation score it brings back. Started by hand (workflow_dispatch) with this
+# branch as the ref. It has no "Open issue on failure" job, so it can't open or update an issue.
 name: Nightly
 
 on:
@@ -15,25 +14,20 @@ jobs:
   stryker-diag:
     name: "Stryker ${{ matrix.run }}"
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         include:
-          - run: narrow-1
+          - run: full-narrow
+            ref: 4d2ab1cd266cb51c467a7752c5d8af02b71a0b12
+            file: "**/*.cs"
+            verbosity: info
             filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
-          - run: narrow-2
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
-          - run: narrow-3
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
-          - run: all-tests-2
-            filter: ""
-          - run: both-classes-only
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests|FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 4d2ab1cd266cb51c467a7752c5d8af02b71a0b12
+          ref: ${{ matrix.ref }}
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -47,15 +41,16 @@ jobs:
         working-directory: tests/Cardsift.Scanning.Tests
         shell: pwsh
         env:
+          MUTATE: ${{ matrix.file }}
+          VERBOSITY: ${{ matrix.verbosity }}
           FILTER: ${{ matrix.filter }}
         run: |
-          # --test-case-filter on the command line replaces the one in the config file; an empty value is passed
-          # as a filter that matches every test.
-          $filter = if ($env:FILTER) { $env:FILTER } else { 'FullyQualifiedName~Cardsift' }
-          $sargs = @('--config-file', '../../stryker-config.scanning.json', '--mutate', '**/SizeEstimate.cs',
-            '--reporter', 'progress', '--reporter', 'json', '--concurrency', '2', '--break-at', '0',
-            '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file', '--verbosity', 'info',
-            '--test-case-filter', $filter)
+          $sargs = @('--config-file', '../../stryker-config.scanning.json')
+          foreach ($m in $env:MUTATE -split ';') { $sargs += @('--mutate', $m) }
+          $sargs += @(
+            '--reporter', 'dots', '--reporter', 'json', '--reporter', 'progress',
+            '--concurrency', '2', '--break-at', '0', '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file', '--verbosity', $env:VERBOSITY)
+          if ($env:FILTER) { $sargs += @('--test-case-filter', $env:FILTER) }
           New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/stryker-diag" | Out-Null
           $sw = [Diagnostics.Stopwatch]::StartNew()
           dotnet stryker @sargs
@@ -68,29 +63,42 @@ jobs:
         shell: pwsh
         env:
           RUN: ${{ matrix.run }}
+          FILE: ${{ matrix.file }}
         run: |
           # Printed to the job log as well as the summary: the log can be read where the artifact can't.
           $out = "$env:GITHUB_WORKSPACE/stryker-diag"
-          $lines = @("### Run $env:RUN", "")
+          $report = Get-ChildItem $out -Recurse -Filter mutation-report.json -ErrorAction SilentlyContinue | Select-Object -First 1
+          $lines = @("### Run $env:RUN", "Mutated: ``$($env:FILE)``", "")
           $wall = Get-Content "$out/walltime.txt" -ErrorAction SilentlyContinue
           if ($wall) { $lines += "$wall", "" }
-          $log = Get-ChildItem "$out" -Recurse -Filter *.txt -ErrorAction SilentlyContinue | Where-Object FullName -match '[\\/]logs[\\/]' |
-            Get-Content -ErrorAction SilentlyContinue
-          # Phase lines with their timestamps: coverage capture time is from "Capture mutant coverage" to the first
-          # "mutants got status" line.
-          $phase = $log | Select-String -Pattern 'Initial test|tests? found|tests are failing|Capture mutant coverage|mutants got status|will be tested|Time Elapsed|final mutation score' |
-            Where-Object { $_.Line -notmatch 'Mutant \d+ will be tested' } | Select-Object -First 40
-          $lines += ($phase | ForEach-Object { "    $($_.Line.Trim())" })
-          $start = $log | Select-String -Pattern 'Capture mutant coverage' | Select-Object -First 1
-          $end = $log | Select-String -Pattern 'mutants got status' | Select-Object -First 1
-          if ($start -and $end) {
-            $t0 = [datetimeoffset]::Parse(($start.Line -split '\s+')[0]); $t1 = [datetimeoffset]::Parse(($end.Line -split '\s+')[0])
-            $lines += "", "Coverage capture: $([math]::Round(($t1 - $t0).TotalSeconds)) s"
+          $log = Get-ChildItem "$out/logs" -Filter *.txt -ErrorAction SilentlyContinue | Get-Content -ErrorAction SilentlyContinue
+          $lines += ($log | Select-String -Pattern 'Capture mutant coverage|mutants got status|will be tested|Time Elapsed|final mutation score|tests are failing|[Ff]ailed test|failing test' |
+            ForEach-Object { "    $($_.Line.Trim())" })
+          if ($report) {
+            $files = (Get-Content $report.FullName -Raw | ConvertFrom-Json).files
+            $mutants = foreach ($f in $files.PSObject.Properties) {
+              foreach ($m in $f.Value.mutants) {
+                [pscustomobject]@{ file = Split-Path $f.Name -Leaf; line = $m.location.start.line; id = $m.id
+                  mutator = $m.mutatorName; status = $m.status }
+              }
+            }
+            $lines += "", "| Status | Count |", "|---|---|"
+            $lines += ($mutants | Group-Object status | Sort-Object Name | ForEach-Object { "| $($_.Name) | $($_.Count) |" })
+            $lines += "", "Per file (killed, survived, timeout, no coverage):"
+            $lines += ($mutants | Group-Object file | Sort-Object Name | ForEach-Object {
+              $g = $_.Group | Group-Object status -AsHashTable
+              $c = { param($k) if ($g -and $g[$k]) { $g[$k].Count } else { 0 } }
+              "    $($_.Name): $(& $c 'Killed') $(& $c 'Survived') $(& $c 'Timeout') $(& $c 'NoCoverage')" })
+            $lines += "", "Timeouts per file:"
+            $lines += ($mutants | Where-Object status -eq 'Timeout' | Group-Object file | Sort-Object Count -Descending |
+              ForEach-Object { "    $($_.Name): $($_.Count)" })
+            $lines += "", "Timed-out mutants (file:line mutator):"
+            $lines += ($mutants | Where-Object status -eq 'Timeout' | Sort-Object file, line |
+              ForEach-Object { "    $($_.file):$($_.line) $($_.mutator)" })
+            $mutants | Export-Csv "$out/mutants.csv" -NoTypeInformation
+          } else {
+            $lines += "", "No mutation report was written."
           }
-          # Names of failing tests, if Stryker logged them (first 30 matching lines only, to keep the log small).
-          $lines += "", "Lines naming failed tests:"
-          $lines += ($log | Select-String -Pattern 'Outcome.?Failed|failed test|test.*failed|Failing test' |
-            Select-Object -First 30 | ForEach-Object { "    $($_.Line.Trim().Substring(0, [math]::Min(400, $_.Line.Trim().Length)))" })
           $lines | Write-Output
           $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
 
