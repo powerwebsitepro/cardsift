@@ -1,33 +1,36 @@
-# TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Full scanner mutation run at main (4d2ab1c) leaving out only the two slow PdfInArchiveTests tests, to see whether
-# it fits the time limit and how much mutation score it brings back. Started by hand (workflow_dispatch) with this
-# branch as the ref. It has no "Open issue on failure" job, so it can't open or update an issue.
+# Slow checks: fuzzing and mutation testing. Runs nightly; opens (or updates) an issue when a check fails.
+# Also runs a short version on pull requests that change this workflow or the fuzz project.
 name: Nightly
 
 on:
+  schedule:
+    - cron: "23 3 * * *"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/nightly.yml"
+      - "tests/Cardsift.Detection.Fuzz/**"
+      - ".config/dotnet-tools.json"
+      - "stryker-config.json"
+      - "stryker-config.scanning.json"
 
 permissions:
   contents: read
 
+env:
+  # libFuzzer driver for .NET (MIT), pinned to a reviewed commit.
+  LIBFUZZER_DOTNET_COMMIT: bd39d4e88d715ab460a929943645be2a186cde52
+
 jobs:
-  stryker-diag:
-    name: "Stryker ${{ matrix.run }}"
-    runs-on: windows-latest
-    timeout-minutes: 180
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - run: full-narrow
-            ref: 4d2ab1cd266cb51c467a7752c5d8af02b71a0b12
-            file: "**/*.cs"
-            verbosity: info
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
+  fuzz:
+    name: Fuzz detector
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || '1800' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ matrix.ref }}
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -37,75 +40,137 @@ jobs:
       - name: Restore tools
         run: dotnet tool restore
 
-      - name: Stryker
-        working-directory: tests/Cardsift.Scanning.Tests
-        shell: pwsh
-        env:
-          MUTATE: ${{ matrix.file }}
-          VERBOSITY: ${{ matrix.verbosity }}
-          FILTER: ${{ matrix.filter }}
+      - name: Build libFuzzer driver
         run: |
-          $sargs = @('--config-file', '../../stryker-config.scanning.json')
-          foreach ($m in $env:MUTATE -split ';') { $sargs += @('--mutate', $m) }
-          $sargs += @(
-            '--reporter', 'dots', '--reporter', 'json', '--reporter', 'progress',
-            '--concurrency', '2', '--break-at', '0', '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file', '--verbosity', $env:VERBOSITY)
-          if ($env:FILTER) { $sargs += @('--test-case-filter', $env:FILTER) }
-          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/stryker-diag" | Out-Null
-          $sw = [Diagnostics.Stopwatch]::StartNew()
-          dotnet stryker @sargs
-          $code = $LASTEXITCODE
-          "Wall time: $($sw.Elapsed)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE/stryker-diag/walltime.txt"
-          exit $code
+          git clone --quiet https://github.com/Metalnem/libfuzzer-dotnet.git "$RUNNER_TEMP/libfuzzer-dotnet"
+          git -C "$RUNNER_TEMP/libfuzzer-dotnet" checkout --quiet "$LIBFUZZER_DOTNET_COMMIT"
+          clang -O2 -fsanitize=fuzzer "$RUNNER_TEMP/libfuzzer-dotnet/libfuzzer-dotnet.cc" -o "$RUNNER_TEMP/libfuzzer-dotnet-driver"
 
-      - name: Summarize
-        if: always()
-        shell: pwsh
-        env:
-          RUN: ${{ matrix.run }}
-          FILE: ${{ matrix.file }}
+      - name: Build fuzz target
         run: |
-          # Printed to the job log as well as the summary: the log can be read where the artifact can't.
-          $out = "$env:GITHUB_WORKSPACE/stryker-diag"
-          $report = Get-ChildItem $out -Recurse -Filter mutation-report.json -ErrorAction SilentlyContinue | Select-Object -First 1
-          $lines = @("### Run $env:RUN", "Mutated: ``$($env:FILE)``", "")
-          $wall = Get-Content "$out/walltime.txt" -ErrorAction SilentlyContinue
-          if ($wall) { $lines += "$wall", "" }
-          $log = Get-ChildItem "$out/logs" -Filter *.txt -ErrorAction SilentlyContinue | Get-Content -ErrorAction SilentlyContinue
-          $lines += ($log | Select-String -Pattern 'Capture mutant coverage|mutants got status|will be tested|Time Elapsed|final mutation score|tests are failing|[Ff]ailed test|failing test' |
-            ForEach-Object { "    $($_.Line.Trim())" })
-          if ($report) {
-            $files = (Get-Content $report.FullName -Raw | ConvertFrom-Json).files
-            $mutants = foreach ($f in $files.PSObject.Properties) {
-              foreach ($m in $f.Value.mutants) {
-                [pscustomobject]@{ file = Split-Path $f.Name -Leaf; line = $m.location.start.line; id = $m.id
-                  mutator = $m.mutatorName; status = $m.status }
-              }
-            }
-            $lines += "", "| Status | Count |", "|---|---|"
-            $lines += ($mutants | Group-Object status | Sort-Object Name | ForEach-Object { "| $($_.Name) | $($_.Count) |" })
-            $lines += "", "Per file (killed, survived, timeout, no coverage):"
-            $lines += ($mutants | Group-Object file | Sort-Object Name | ForEach-Object {
-              $g = $_.Group | Group-Object status -AsHashTable
-              $c = { param($k) if ($g -and $g[$k]) { $g[$k].Count } else { 0 } }
-              "    $($_.Name): $(& $c 'Killed') $(& $c 'Survived') $(& $c 'Timeout') $(& $c 'NoCoverage')" })
-            $lines += "", "Timeouts per file:"
-            $lines += ($mutants | Where-Object status -eq 'Timeout' | Group-Object file | Sort-Object Count -Descending |
-              ForEach-Object { "    $($_.Name): $($_.Count)" })
-            $lines += "", "Timed-out mutants (file:line mutator):"
-            $lines += ($mutants | Where-Object status -eq 'Timeout' | Sort-Object file, line |
-              ForEach-Object { "    $($_.file):$($_.line) $($_.mutator)" })
-            $mutants | Export-Csv "$out/mutants.csv" -NoTypeInformation
-          } else {
-            $lines += "", "No mutation report was written."
-          }
-          $lines | Write-Output
-          $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          dotnet restore tests/Cardsift.Detection.Fuzz --locked-mode
+          dotnet publish tests/Cardsift.Detection.Fuzz --no-restore -c Release -o "$RUNNER_TEMP/fuzz"
 
-      - name: Upload results
+      - name: Self-test (without libFuzzer)
+        run: dotnet "$RUNNER_TEMP/fuzz/Cardsift.Detection.Fuzz.dll" --self-test 100000
+
+      - name: Instrument detector
+        run: dotnet sharpfuzz "$RUNNER_TEMP/fuzz/Cardsift.Detection.dll"
+
+      - name: Fuzz
+        run: |
+          mkdir -p corpus crashes
+          cp tests/Cardsift.Detection.Fuzz/corpus/* corpus/
+          "$RUNNER_TEMP/libfuzzer-dotnet-driver" --target_path="$RUNNER_TEMP/fuzz/Cardsift.Detection.Fuzz" \
+            -max_total_time="$FUZZ_SECONDS" -max_len=4096 -timeout=10 -artifact_prefix=crashes/ corpus
+
+      - name: Upload crashing inputs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-crashes
+          path: crashes/
+          retention-days: 30
+
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      # Fails when the mutation score drops below the "break" threshold in stryker-config.json.
+      - name: Stryker (Cardsift.Detection)
+        working-directory: tests/Cardsift.Detection.Tests
+        run: dotnet stryker --config-file ../../stryker-config.json
+
+      - name: Upload report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: stryker-diag-${{ matrix.run }}
-          path: stryker-diag/
-          retention-days: 7
+          name: mutation-report
+          path: tests/Cardsift.Detection.Tests/StrykerOutput/
+          retention-days: 14
+
+  mutation-scanning:
+    name: Mutation testing (scanner)
+    # Cardsift.Scanning is Windows-only (file system, ACLs, Windows APIs).
+    runs-on: windows-latest
+    # The PDF reader more than doubled the mutants; a full run now takes about 90 minutes.
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      # Fails when the mutation score drops below the "break" threshold in stryker-config.scanning.json.
+      - name: Stryker (Cardsift.Scanning)
+        working-directory: tests/Cardsift.Scanning.Tests
+        run: dotnet stryker --config-file ../../stryker-config.scanning.json
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-scanning
+          path: tests/Cardsift.Scanning.Tests/StrykerOutput/
+          retention-days: 14
+
+  report-failure:
+    name: Open issue on failure
+    needs: [fuzz, mutation, mutation-scanning]
+    # A job that hits its timeout-minutes ends as "cancelled", not "failed", so failure() alone misses it.
+    # The needs check covers a timed-out job even if cancelled() is false for the run as a whole.
+    # A run cancelled by hand also reports; the issue body says a job was cancelled or timed out.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (failure() || cancelled() || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FUZZ_RESULT: ${{ needs.fuzz.result }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+          MUTATION_SCANNING_RESULT: ${{ needs.mutation-scanning.result }}
+        run: |
+          describe() {
+            case "$2" in
+              failure) echo "- $1: failed" ;;
+              cancelled) echo "- $1: timed out or was cancelled" ;;
+              *) echo "- $1: $2" ;;
+            esac
+          }
+          title="Nightly checks failed"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          body="The nightly fuzzing or mutation testing run did not pass: $RUN_URL
+
+          $(describe "Fuzz detector" "$FUZZ_RESULT")
+          $(describe "Mutation testing" "$MUTATION_RESULT")
+          $(describe "Mutation testing (scanner)" "$MUTATION_SCANNING_RESULT")"
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
