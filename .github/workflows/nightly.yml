@@ -135,7 +135,12 @@ jobs:
   report-failure:
     name: Open issue on failure
     needs: [fuzz, mutation, mutation-scanning]
-    if: failure() && github.event_name != 'pull_request'
+    # A job that hits its timeout-minutes ends as "cancelled", not "failed", so failure() alone misses it.
+    # The needs check covers a timed-out job even if cancelled() is false for the run as a whole.
+    # A run cancelled by hand also reports; the issue body says a job was cancelled or timed out.
+    if: >-
+      github.event_name != 'pull_request' &&
+      (failure() || cancelled() || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -146,10 +151,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          FUZZ_RESULT: ${{ needs.fuzz.result }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+          MUTATION_SCANNING_RESULT: ${{ needs.mutation-scanning.result }}
         run: |
+          describe() {
+            case "$2" in
+              failure) echo "- $1: failed" ;;
+              cancelled) echo "- $1: timed out or was cancelled" ;;
+              *) echo "- $1: $2" ;;
+            esac
+          }
           title="Nightly checks failed"
           number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
-          body="The nightly fuzzing or mutation testing run failed: $RUN_URL"
+          body="The nightly fuzzing or mutation testing run did not pass: $RUN_URL
+
+          $(describe "Fuzz detector" "$FUZZ_RESULT")
+          $(describe "Mutation testing" "$MUTATION_RESULT")
+          $(describe "Mutation testing (scanner)" "$MUTATION_SCANNING_RESULT")"
           if [ -n "$number" ]; then
             gh issue comment "$number" --body "$body"
           else
