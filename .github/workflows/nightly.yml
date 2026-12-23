@@ -1,115 +1,57 @@
-# Slow checks: fuzzing and mutation testing. Runs nightly; opens (or updates) an issue when a check fails.
-# Also runs a short version on pull requests that change this workflow or the fuzz project.
+# TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
+# Finds which tests in PdfInArchiveTests and DamagedEntryTests make Stryker's coverage run slow, so the scanner
+# mutation filter can leave out only those. Each job runs Stryker at main (4d2ab1c) with one test (or one group)
+# selected, mutating one small file, and times the coverage capture. "all-tests" also lists failing tests.
+# Started by hand (workflow_dispatch) with this branch as the ref. It has no "Open issue on failure" job.
 name: Nightly
 
 on:
-  schedule:
-    - cron: "23 3 * * *"
   workflow_dispatch:
-  pull_request:
-    paths:
-      - ".github/workflows/nightly.yml"
-      - "tests/Cardsift.Detection.Fuzz/**"
-      - ".config/dotnet-tools.json"
-      - "stryker-config.json"
-      - "stryker-config.scanning.json"
 
 permissions:
   contents: read
 
-env:
-  # libFuzzer driver for .NET (MIT), pinned to a reviewed commit.
-  LIBFUZZER_DOTNET_COMMIT: bd39d4e88d715ab460a929943645be2a186cde52
-
 jobs:
-  fuzz:
-    name: Fuzz detector
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    env:
-      FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || '1800' }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-
-      - name: Restore tools
-        run: dotnet tool restore
-
-      - name: Build libFuzzer driver
-        run: |
-          git clone --quiet https://github.com/Metalnem/libfuzzer-dotnet.git "$RUNNER_TEMP/libfuzzer-dotnet"
-          git -C "$RUNNER_TEMP/libfuzzer-dotnet" checkout --quiet "$LIBFUZZER_DOTNET_COMMIT"
-          clang -O2 -fsanitize=fuzzer "$RUNNER_TEMP/libfuzzer-dotnet/libfuzzer-dotnet.cc" -o "$RUNNER_TEMP/libfuzzer-dotnet-driver"
-
-      - name: Build fuzz target
-        run: |
-          dotnet restore tests/Cardsift.Detection.Fuzz --locked-mode
-          dotnet publish tests/Cardsift.Detection.Fuzz --no-restore -c Release -o "$RUNNER_TEMP/fuzz"
-
-      - name: Self-test (without libFuzzer)
-        run: dotnet "$RUNNER_TEMP/fuzz/Cardsift.Detection.Fuzz.dll" --self-test 100000
-
-      - name: Instrument detector
-        run: dotnet sharpfuzz "$RUNNER_TEMP/fuzz/Cardsift.Detection.dll"
-
-      - name: Fuzz
-        run: |
-          mkdir -p corpus crashes
-          cp tests/Cardsift.Detection.Fuzz/corpus/* corpus/
-          "$RUNNER_TEMP/libfuzzer-dotnet-driver" --target_path="$RUNNER_TEMP/fuzz/Cardsift.Detection.Fuzz" \
-            -max_total_time="$FUZZ_SECONDS" -max_len=4096 -timeout=10 -artifact_prefix=crashes/ corpus
-
-      - name: Upload crashing inputs
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz-crashes
-          path: crashes/
-          retention-days: 30
-
-  mutation:
-    name: Mutation testing
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          global-json-file: global.json
-
-      - name: Restore tools
-        run: dotnet tool restore
-
-      # Fails when the mutation score drops below the "break" threshold in stryker-config.json.
-      - name: Stryker (Cardsift.Detection)
-        working-directory: tests/Cardsift.Detection.Tests
-        run: dotnet stryker --config-file ../../stryker-config.json
-
-      - name: Upload report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutation-report
-          path: tests/Cardsift.Detection.Tests/StrykerOutput/
-          retention-days: 14
-
-  mutation-scanning:
-    name: Mutation testing (scanner)
-    # Cardsift.Scanning is Windows-only (file system, ACLs, Windows APIs).
+  stryker-diag:
+    name: "Stryker ${{ matrix.run }}"
     runs-on: windows-latest
-    # The PDF reader more than doubled the mutants; a full run now takes about 90 minutes.
-    timeout-minutes: 180
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - run: p-damaged-zips
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Damaged_zips_holding_pdfs_never_crash_the_scanner"
+          - run: p-form-every-page
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
+          - run: p-pdfs-share-limit
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms"
+          - run: p-numbers-read-boundaries
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_read_boundaries_in_a_pdf_in_a_zip_are_found"
+          - run: p-numbers-end-of-copy
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_the_end_of_the_copy_of_a_pdf_too_large_to_open_are_found"
+          - run: p-gzip-buffer-cant-grow
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_in_a_gzip_whose_buffer_cant_grow_is_scanned_raw_from_start_to_end"
+          - run: p-content-shared
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Content_shared_by_pages_is_read_once_when_repeats_pass_the_limit"
+          - run: p-rest
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Damaged_zips_holding_pdfs_never_crash_the_scanner&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_read_boundaries_in_a_pdf_in_a_zip_are_found&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_the_end_of_the_copy_of_a_pdf_too_large_to_open_are_found&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_in_a_gzip_whose_buffer_cant_grow_is_scanned_raw_from_start_to_end&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Content_shared_by_pages_is_read_once_when_repeats_pass_the_limit"
+          - run: d-everything-before-damage
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests.Everything_read_before_the_damage_reaches_the_report"
+          - run: d-numbers-across-reads
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests.Numbers_across_reads_are_found_once_in_a_good_entry"
+          - run: d-text-before-damage
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests.Text_before_the_damage_is_scanned"
+          - run: d-rest
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests.Everything_read_before_the_damage_reaches_the_report&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests.Numbers_across_reads_are_found_once_in_a_good_entry&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests.Text_before_the_damage_is_scanned"
+          - run: control-main-config
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
+          - run: all-tests
+            filter: ""
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: 4d2ab1cd266cb51c467a7752c5d8af02b71a0b12
           persist-credentials: false
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -119,58 +61,61 @@ jobs:
       - name: Restore tools
         run: dotnet tool restore
 
-      # Fails when the mutation score drops below the "break" threshold in stryker-config.scanning.json.
-      - name: Stryker (Cardsift.Scanning)
+      - name: Stryker
         working-directory: tests/Cardsift.Scanning.Tests
-        run: dotnet stryker --config-file ../../stryker-config.scanning.json
+        shell: pwsh
+        env:
+          FILTER: ${{ matrix.filter }}
+        run: |
+          # --test-case-filter on the command line replaces the one in the config file; an empty value is passed
+          # as a filter that matches every test.
+          $filter = if ($env:FILTER) { $env:FILTER } else { 'FullyQualifiedName~Cardsift' }
+          $sargs = @('--config-file', '../../stryker-config.scanning.json', '--mutate', '**/SizeEstimate.cs',
+            '--reporter', 'progress', '--reporter', 'json', '--concurrency', '2', '--break-at', '0',
+            '--output', "$env:GITHUB_WORKSPACE/stryker-diag", '--log-to-file', '--verbosity', 'info',
+            '--test-case-filter', $filter)
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/stryker-diag" | Out-Null
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          dotnet stryker @sargs
+          $code = $LASTEXITCODE
+          "Wall time: $($sw.Elapsed)" | Tee-Object -FilePath "$env:GITHUB_WORKSPACE/stryker-diag/walltime.txt"
+          exit $code
 
-      - name: Upload report
+      - name: Summarize
+        if: always()
+        shell: pwsh
+        env:
+          RUN: ${{ matrix.run }}
+        run: |
+          # Printed to the job log as well as the summary: the log can be read where the artifact can't.
+          $out = "$env:GITHUB_WORKSPACE/stryker-diag"
+          $lines = @("### Run $env:RUN", "")
+          $wall = Get-Content "$out/walltime.txt" -ErrorAction SilentlyContinue
+          if ($wall) { $lines += "$wall", "" }
+          $log = Get-ChildItem "$out" -Recurse -Filter *.txt -ErrorAction SilentlyContinue | Where-Object FullName -match '[\\/]logs[\\/]' |
+            Get-Content -ErrorAction SilentlyContinue
+          # Phase lines with their timestamps: coverage capture time is from "Capture mutant coverage" to the first
+          # "mutants got status" line.
+          $phase = $log | Select-String -Pattern 'Initial test|tests? found|tests are failing|Capture mutant coverage|mutants got status|will be tested|Time Elapsed|final mutation score' |
+            Where-Object { $_.Line -notmatch 'Mutant \d+ will be tested' } | Select-Object -First 40
+          $lines += ($phase | ForEach-Object { "    $($_.Line.Trim())" })
+          $start = $log | Select-String -Pattern 'Capture mutant coverage' | Select-Object -First 1
+          $end = $log | Select-String -Pattern 'mutants got status' | Select-Object -First 1
+          if ($start -and $end) {
+            $t0 = [datetimeoffset]::Parse(($start.Line -split '\s+')[0]); $t1 = [datetimeoffset]::Parse(($end.Line -split '\s+')[0])
+            $lines += "", "Coverage capture: $([math]::Round(($t1 - $t0).TotalSeconds)) s"
+          }
+          # Names of failing tests, if Stryker logged them (first 30 matching lines only, to keep the log small).
+          $lines += "", "Lines naming failed tests:"
+          $lines += ($log | Select-String -Pattern 'Outcome.?Failed|failed test|test.*failed|Failing test' |
+            Select-Object -First 30 | ForEach-Object { "    $($_.Line.Trim().Substring(0, [math]::Min(400, $_.Line.Trim().Length)))" })
+          $lines | Write-Output
+          $lines -join "`n" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: mutation-report-scanning
-          path: tests/Cardsift.Scanning.Tests/StrykerOutput/
-          retention-days: 14
-
-  report-failure:
-    name: Open issue on failure
-    needs: [fuzz, mutation, mutation-scanning]
-    # A job that hits its timeout-minutes ends as "cancelled", not "failed", so failure() alone misses it.
-    # The needs check covers a timed-out job even if cancelled() is false for the run as a whole.
-    # A run cancelled by hand also reports; the issue body says a job was cancelled or timed out.
-    if: >-
-      github.event_name != 'pull_request' &&
-      (failure() || cancelled() || contains(needs.*.result, 'cancelled'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      issues: write
-    steps:
-      - name: Open or update issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          FUZZ_RESULT: ${{ needs.fuzz.result }}
-          MUTATION_RESULT: ${{ needs.mutation.result }}
-          MUTATION_SCANNING_RESULT: ${{ needs.mutation-scanning.result }}
-        run: |
-          describe() {
-            case "$2" in
-              failure) echo "- $1: failed" ;;
-              cancelled) echo "- $1: timed out or was cancelled" ;;
-              *) echo "- $1: $2" ;;
-            esac
-          }
-          title="Nightly checks failed"
-          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
-          body="The nightly fuzzing or mutation testing run did not pass: $RUN_URL
-
-          $(describe "Fuzz detector" "$FUZZ_RESULT")
-          $(describe "Mutation testing" "$MUTATION_RESULT")
-          $(describe "Mutation testing (scanner)" "$MUTATION_SCANNING_RESULT")"
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
+          name: stryker-diag-${{ matrix.run }}
+          path: stryker-diag/
+          retention-days: 7
