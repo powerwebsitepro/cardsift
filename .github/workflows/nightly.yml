@@ -1,7 +1,7 @@
 # TEMPORARY diagnostic version of the nightly workflow, on a branch only: never merge this file.
-# Finds which tests in PdfInArchiveTests and DamagedEntryTests make Stryker's coverage run slow, so the scanner
-# mutation filter can leave out only those. Each job runs Stryker at main (4d2ab1c) with one test (or one group)
-# selected, mutating one small file, and times the coverage capture. "all-tests" also lists failing tests.
+# Checks the narrower scanner mutation filter: leaves out only the two PdfInArchiveTests tests that made Stryker's
+# coverage run slow, three times, against all tests and the two classes alone. Mutates one small file at main
+# (4d2ab1c) and times the coverage capture.
 # Started by hand (workflow_dispatch) with this branch as the ref. It has no "Open issue on failure" job.
 name: Nightly
 
@@ -20,34 +20,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - run: p-damaged-zips
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Damaged_zips_holding_pdfs_never_crash_the_scanner"
-          - run: p-form-every-page
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
-          - run: p-pdfs-share-limit
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms"
-          - run: p-numbers-read-boundaries
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_read_boundaries_in_a_pdf_in_a_zip_are_found"
-          - run: p-numbers-end-of-copy
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_the_end_of_the_copy_of_a_pdf_too_large_to_open_are_found"
-          - run: p-gzip-buffer-cant-grow
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_in_a_gzip_whose_buffer_cant_grow_is_scanned_raw_from_start_to_end"
-          - run: p-content-shared
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests.Content_shared_by_pages_is_read_once_when_repeats_pass_the_limit"
-          - run: p-rest
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Damaged_zips_holding_pdfs_never_crash_the_scanner&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_read_boundaries_in_a_pdf_in_a_zip_are_found&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Numbers_across_the_end_of_the_copy_of_a_pdf_too_large_to_open_are_found&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_in_a_gzip_whose_buffer_cant_grow_is_scanned_raw_from_start_to_end&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Content_shared_by_pages_is_read_once_when_repeats_pass_the_limit"
-          - run: d-everything-before-damage
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests.Everything_read_before_the_damage_reaches_the_report"
-          - run: d-numbers-across-reads
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests.Numbers_across_reads_are_found_once_in_a_good_entry"
-          - run: d-text-before-damage
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests.Text_before_the_damage_is_scanned"
-          - run: d-rest
-            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests.Everything_read_before_the_damage_reaches_the_report&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests.Numbers_across_reads_are_found_once_in_a_good_entry&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests.Text_before_the_damage_is_scanned"
-          - run: control-main-config
-            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests&FullyQualifiedName!~Cardsift.Scanning.Tests.DamagedEntryTests"
-          - run: all-tests
+          - run: narrow-1
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
+          - run: narrow-2
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
+          - run: narrow-3
+            filter: "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip"
+          - run: all-tests-2
             filter: ""
+          - run: both-classes-only
+            filter: "FullyQualifiedName~Cardsift.Scanning.Tests.PdfInArchiveTests|FullyQualifiedName~Cardsift.Scanning.Tests.DamagedEntryTests"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
