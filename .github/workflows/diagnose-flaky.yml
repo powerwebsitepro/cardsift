@@ -31,7 +31,10 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - run: whoami /priv
+      - run: /c/Windows/System32/whoami.exe //priv | grep -i 'SeBackup\|SeRestore'
+        if: matrix.shell == 'bash'
+      - run: whoami /priv | Select-String 'SeBackup|SeRestore'
+        if: matrix.shell == 'pwsh'
       - run: dotnet build --configuration Release
       - name: Run 60 times
         run: |
