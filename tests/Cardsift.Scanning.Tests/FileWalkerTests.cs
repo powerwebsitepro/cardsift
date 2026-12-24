@@ -3,6 +3,7 @@ using System.Security.Principal;
 
 namespace Cardsift.Scanning.Tests;
 
+[Collection(BackupRightsTestGroup.Name)] // turns off backup rights for the process
 public class FileWalkerTests
 {
     [Fact]
@@ -31,6 +32,9 @@ public class FileWalkerTests
     [Fact]
     public void A_folder_that_cannot_be_listed_is_reported_as_access_denied_not_skipped_silently()
     {
+        // With backup rights on, any folder can be listed, whatever its permissions. The test process may have
+        // started with them on (Git Bash turns them on for every program it starts), so they are turned off here.
+        using BackupRights? noBackupRights = BackupRights.TryDisable();
         using var t = new TempFolder();
         using WindowsIdentity me = WindowsIdentity.GetCurrent();
         var denyListing = new FileSystemAccessRule(me.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
@@ -43,12 +47,8 @@ public class FileWalkerTests
         info.SetAccessControl(security);
         try
         {
-            string before = DiagPrivilege();
+            Assert.Throws<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(locked)); // the setup works
             List<WalkItem> items = [.. FileWalker.Walk([t.Data], [])];
-            string after = DiagPrivilege();
-            string diag = $"DIAG pid {Environment.ProcessId} thread {Environment.CurrentManagedThreadId} before [{before}] after [{after}] items [{string.Join("; ", items.Select(i => $"{i.Kind}/{i.Reason}/{Path.GetFileName(i.Path)}"))}]";
-            Console.WriteLine(diag);
-            Assert.True(items.Any(i => i.Path == locked && i.Kind == WalkItemKind.NotScanned), diag);
             WalkItem denied = Assert.Single(items, i => i.Path == locked);
             Assert.Equal(WalkItemKind.NotScanned, denied.Kind);
             Assert.Equal(NotScannedReason.AccessDenied, denied.Reason);
@@ -59,18 +59,5 @@ public class FileWalkerTests
             security.RemoveAccessRule(denyListing);
             info.SetAccessControl(security); // so the temporary folder can be deleted
         }
-    }
-
-    private static string DiagPrivilege()
-    {
-        // TEMPORARY DIAGNOSTIC: a child process starts with a copy of this process's token, privilege states included.
-        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("whoami", "/priv")
-        {
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-        })!;
-        string output = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        return string.Join(" | ", output.Split('\n').Where(l => l.Contains("SeBackupPrivilege", StringComparison.Ordinal)).Select(l => string.Join(' ', l.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
     }
 }

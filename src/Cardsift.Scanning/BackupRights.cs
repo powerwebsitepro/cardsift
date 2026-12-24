@@ -5,7 +5,7 @@ namespace Cardsift.Scanning;
 /// <summary>
 /// Windows backup rights (<c>SeBackupPrivilege</c>) for an administrator scan: files and folders are read
 /// whatever their permissions, the way backup programs read them. Only the read side is used; cardsift never
-/// asks for write access. The privilege is switched back off when this object is disposed.
+/// asks for write access. The privilege goes back to its previous state when this object is disposed.
 /// </summary>
 internal sealed class BackupRights : IDisposable
 {
@@ -30,6 +30,16 @@ internal sealed class BackupRights : IDisposable
     /// </summary>
     public static BackupRights? TryEnable() =>
         NativeMethods.TryEnablePrivilege(NativeMethods.BackupPrivilegeName, out IntPtr token, out NativeMethods.TokenPrivileges previous)
+            ? new BackupRights(token, previous)
+            : null;
+
+    /// <summary>
+    /// Turns off backup rights for this process until disposed, so that Windows checks permissions again. A process
+    /// can start with them already on: Git Bash, for one, turns them on for every program it starts. Returns
+    /// <see langword="null"/> when the account doesn't have them, so they are off anyway.
+    /// </summary>
+    internal static BackupRights? TryDisable() =>
+        NativeMethods.TryDisablePrivilege(NativeMethods.BackupPrivilegeName, out IntPtr token, out NativeMethods.TokenPrivileges previous)
             ? new BackupRights(token, previous)
             : null;
 

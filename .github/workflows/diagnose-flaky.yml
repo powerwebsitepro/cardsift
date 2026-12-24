@@ -10,32 +10,16 @@ permissions:
   contents: read
 
 jobs:
-  pwsh:
-    name: pwsh ${{ matrix.n }}
+  regression:
+    name: Restore regression test, before the fix
     runs-on: windows-latest
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    timeout-minutes: 20
     steps:
-      - name: Privileges of the job shell
-        run: whoami /priv | Select-String "SeBackup|SeRestore"; Get-Process -Id $PID | Select-Object -ExpandProperty Parent | Select-Object Name, Id
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - run: dotnet tool restore
-      - name: Suite, collections one after another (like Stryker)
-        working-directory: tests/Cardsift.Scanning.Tests
-        run: |
-          dotnet test --logger "console;verbosity=normal" -- RunConfiguration.DisableParallelization=true *> suite.txt
-          Select-String -Path suite.txt -Pattern "DIAG|Total tests|Failed:|\[FAIL\]" | Select-Object -First 8
-      - name: Stryker with few mutants
-        working-directory: tests/Cardsift.Scanning.Tests
-        run: |
-          dotnet stryker --config-file ../../stryker-config.scanning.json -m "**/BackupRights.cs" --verbosity debug --log-to-file -r progress *> stryker.txt
-          Select-String -Path stryker.txt -Pattern "tests are failing|Initial test run output" | Select-Object -First 5
-          Get-ChildItem StrykerOutput -Recurse -Filter "*host*" | Select-String -Pattern "DIAG" | Select-Object -First 3
+      - run: dotnet build tests/Cardsift.Scanning.Tests -c Release
+      - run: dotnet test tests/Cardsift.Scanning.Tests --no-build -c Release --filter "FullyQualifiedName~Turning_backup_rights|FullyQualifiedName~A_folder_that_cannot_be_listed" --logger "console;verbosity=normal"
