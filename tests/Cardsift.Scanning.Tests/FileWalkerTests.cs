@@ -43,7 +43,12 @@ public class FileWalkerTests
         info.SetAccessControl(security);
         try
         {
+            string before = DiagPrivilege();
             List<WalkItem> items = [.. FileWalker.Walk([t.Data], [])];
+            string after = DiagPrivilege();
+            string diag = $"DIAG pid {Environment.ProcessId} thread {Environment.CurrentManagedThreadId} before [{before}] after [{after}] items [{string.Join("; ", items.Select(i => $"{i.Kind}/{i.Reason}/{Path.GetFileName(i.Path)}"))}]";
+            Console.WriteLine(diag);
+            Assert.True(items.Any(i => i.Path == locked && i.Kind == WalkItemKind.NotScanned), diag);
             WalkItem denied = Assert.Single(items, i => i.Path == locked);
             Assert.Equal(WalkItemKind.NotScanned, denied.Kind);
             Assert.Equal(NotScannedReason.AccessDenied, denied.Reason);
@@ -54,5 +59,18 @@ public class FileWalkerTests
             security.RemoveAccessRule(denyListing);
             info.SetAccessControl(security); // so the temporary folder can be deleted
         }
+    }
+
+    private static string DiagPrivilege()
+    {
+        // TEMPORARY DIAGNOSTIC: a child process starts with a copy of this process's token, privilege states included.
+        using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("whoami", "/priv")
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+        })!;
+        string output = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        return string.Join(" | ", output.Split('\n').Where(l => l.Contains("SeBackupPrivilege", StringComparison.Ordinal)).Select(l => string.Join(' ', l.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
     }
 }

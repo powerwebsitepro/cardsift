@@ -1,0 +1,95 @@
+# TEMPORARY: investigates the flaky FileWalker access-denied test. Not for merging.
+name: Diagnose flaky test
+
+on:
+  push:
+    branches: [claude/fervent-dijkstra-bez6ud]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FILTER: FullyQualifiedName~A_folder_that_cannot_be_listed_is_reported_as_access_denied
+
+jobs:
+  single:
+    name: Test alone, 60 times
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/Cardsift.Scanning.Tests -c Release
+      - name: Run 60 times
+        run: |
+          pass=0; fail=0
+          for i in $(seq 1 60); do
+            if dotnet test tests/Cardsift.Scanning.Tests --no-build -c Release --filter "$FILTER" --logger "console;verbosity=normal" > "run$i.txt" 2>&1; then
+              pass=$((pass+1)); grep -h "Passed\|Total tests" "run$i.txt" | tail -2
+            else
+              fail=$((fail+1)); echo "::warning::run $i failed"; cat "run$i.txt"
+            fi
+          done
+          echo "passed $pass, failed $fail"
+          [ "$fail" -eq 0 ]
+
+  suite:
+    name: Whole scanner suite, 8 times
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet build tests/Cardsift.Scanning.Tests -c Release
+      - name: Run 8 times
+        run: |
+          fail=0
+          for i in $(seq 1 8); do
+            if ! dotnet test tests/Cardsift.Scanning.Tests --no-build -c Release --logger "console;verbosity=normal" > "run$i.txt" 2>&1; then
+              fail=$((fail+1)); echo "::warning::run $i failed"; grep -n -A30 "Failed \|DIAG" "run$i.txt" | head -150
+            fi
+            grep -h "DIAG\|Total tests\|Passed:\|Failed:" "run$i.txt" | head -5
+          done
+          echo "failed runs $fail"
+
+  stryker:
+    name: Stryker initial test run, 3 times
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet tool restore
+      - name: Stryker with few mutants
+        working-directory: tests/Cardsift.Scanning.Tests
+        run: |
+          for i in 1 2 3; do
+            dotnet stryker --config-file ../../stryker-config.scanning.json -m "**/BackupRights.cs" --verbosity trace --log-to-file -r progress > "stryker$i.txt" 2>&1 || true
+            echo "===== attempt $i"
+            grep -n -i "tests are failing\|initial test run\|RunSettings\|Parallel\|MaxCpuCount" "stryker$i.txt" | head -40
+            grep -rn -i "DIAG\|A_folder_that_cannot\|failed test\|Outcome.*Failed\|testhost" StrykerOutput/*/logs/ 2>/dev/null | head -60
+            grep -rn -B2 -A25 "<RunSettings>" StrykerOutput/*/logs/ 2>/dev/null | head -60
+            rm -rf StrykerOutput
+          done
