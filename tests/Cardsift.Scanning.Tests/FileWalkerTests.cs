@@ -3,6 +3,7 @@ using System.Security.Principal;
 
 namespace Cardsift.Scanning.Tests;
 
+[Collection(BackupRightsTestGroup.Name)] // turns off backup rights for the process
 public class FileWalkerTests
 {
     [Fact]
@@ -31,6 +32,9 @@ public class FileWalkerTests
     [Fact]
     public void A_folder_that_cannot_be_listed_is_reported_as_access_denied_not_skipped_silently()
     {
+        // With backup rights on, any folder can be listed, whatever its permissions. The test process may have
+        // started with them on (Git Bash turns them on for every program it starts), so they are turned off here.
+        using BackupRights? noBackupRights = BackupRights.TryDisable();
         using var t = new TempFolder();
         using WindowsIdentity me = WindowsIdentity.GetCurrent();
         var denyListing = new FileSystemAccessRule(me.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
@@ -43,6 +47,7 @@ public class FileWalkerTests
         info.SetAccessControl(security);
         try
         {
+            Assert.Throws<UnauthorizedAccessException>(() => Directory.GetFileSystemEntries(locked)); // the setup works
             List<WalkItem> items = [.. FileWalker.Walk([t.Data], [])];
             WalkItem denied = Assert.Single(items, i => i.Path == locked);
             Assert.Equal(WalkItemKind.NotScanned, denied.Kind);

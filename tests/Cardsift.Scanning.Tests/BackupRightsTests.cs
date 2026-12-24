@@ -54,6 +54,62 @@ public class BackupRightsTests
     }
 
     [Fact]
+    public void Turning_backup_rights_on_or_off_lasts_only_until_disposed()
+    {
+        // Folder listing honors backup rights, so a folder that denies listing shows whether they are on.
+        using var t = new TempFolder();
+        string locked = Path.Join(t.Data, "locked");
+        Directory.CreateDirectory(locked);
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        var info = new DirectoryInfo(locked);
+        DirectorySecurity security = info.GetAccessControl();
+        var deny = new FileSystemAccessRule(me.User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        security.AddAccessRule(deny);
+        info.SetAccessControl(security);
+        bool CanList()
+        {
+            try
+            {
+                _ = Directory.GetFileSystemEntries(locked);
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            using (BackupRights.TryDisable())
+            {
+                Assert.False(CanList());
+                using (BackupRights? on = BackupRights.TryEnable())
+                {
+                    // Granted only to an elevated process (as on the CI runner).
+                    Assert.Equal(on is not null, CanList());
+                    if (on is not null)
+                    {
+                        using (BackupRights.TryDisable())
+                        {
+                            Assert.False(CanList());
+                        }
+
+                        Assert.True(CanList()); // back on
+                    }
+                }
+
+                Assert.False(CanList()); // back off
+            }
+        }
+        finally
+        {
+            security.RemoveAccessRule(deny);
+            info.SetAccessControl(security);
+        }
+    }
+
+    [Fact]
     public void Administrator_scan_reads_denied_files_when_backup_rights_are_available()
     {
         // Backup rights exist only in an elevated process (as on the CI runner). Elsewhere the scan falls

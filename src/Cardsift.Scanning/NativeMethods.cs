@@ -82,6 +82,18 @@ internal static partial class NativeMethods
         out TokenPrivileges previousState,
         out uint returnLength);
 
+    // The same function without the previous state. Windows changes nothing when it is asked for the previous state
+    // with no room to return it, so RestorePrivileges must pass null pointers, not a zero length.
+    [LibraryImport("advapi32.dll", EntryPoint = "AdjustTokenPrivileges", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AdjustTokenPrivilegesNoPrevious(
+        IntPtr token,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAll,
+        in TokenPrivileges newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseHandle(IntPtr handle);
@@ -95,7 +107,17 @@ internal static partial class NativeMethods
     /// Enables a privilege the process token already has. On success the token handle and the previous state
     /// are returned for <see cref="RestorePrivileges"/>; fails when the token doesn't have the privilege.
     /// </summary>
-    public static bool TryEnablePrivilege(string name, out IntPtr token, out TokenPrivileges previous)
+    public static bool TryEnablePrivilege(string name, out IntPtr token, out TokenPrivileges previous) =>
+        TrySetPrivilege(name, SePrivilegeEnabled, out token, out previous);
+
+    /// <summary>
+    /// Disables a privilege the process token has, like <see cref="TryEnablePrivilege"/>; fails when the token
+    /// doesn't have the privilege (so it can't be on).
+    /// </summary>
+    public static bool TryDisablePrivilege(string name, out IntPtr token, out TokenPrivileges previous) =>
+        TrySetPrivilege(name, 0, out token, out previous);
+
+    private static bool TrySetPrivilege(string name, uint attributes, out IntPtr token, out TokenPrivileges previous)
     {
         previous = default;
         if (!OpenProcessToken(GetCurrentProcess(), TokenAdjustPrivileges | TokenQuery, out token))
@@ -110,7 +132,7 @@ internal static partial class NativeMethods
                 PrivilegeCount = 1,
                 LuidLow = (uint)luid,
                 LuidHigh = (int)(luid >> 32),
-                Attributes = SePrivilegeEnabled,
+                Attributes = attributes,
             };
             bool adjusted = AdjustTokenPrivileges(token, false, in state, (uint)Marshal.SizeOf<TokenPrivileges>(), out previous, out _);
 
@@ -126,12 +148,12 @@ internal static partial class NativeMethods
         return false;
     }
 
-    /// <summary>Puts back the state saved by <see cref="TryEnablePrivilege"/> and closes the token.</summary>
+    /// <summary>Puts back the state saved by <see cref="TryEnablePrivilege"/> or <see cref="TryDisablePrivilege"/> and closes the token.</summary>
     public static void RestorePrivileges(IntPtr token, TokenPrivileges previous)
     {
         if (previous.PrivilegeCount > 0)
         {
-            AdjustTokenPrivileges(token, false, in previous, 0, out _, out _);
+            AdjustTokenPrivilegesNoPrevious(token, false, in previous, 0, IntPtr.Zero, IntPtr.Zero);
         }
 
         CloseHandle(token);
