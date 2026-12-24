@@ -82,6 +82,18 @@ internal static partial class NativeMethods
         out TokenPrivileges previousState,
         out uint returnLength);
 
+    // The same function without the previous state. Windows changes nothing when it is asked for the previous state
+    // with no room to return it, so RestorePrivileges must pass null pointers, not a zero length.
+    [LibraryImport("advapi32.dll", EntryPoint = "AdjustTokenPrivileges", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AdjustTokenPrivilegesNoPrevious(
+        IntPtr token,
+        [MarshalAs(UnmanagedType.Bool)] bool disableAll,
+        in TokenPrivileges newState,
+        uint bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
+
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CloseHandle(IntPtr handle);
@@ -141,7 +153,7 @@ internal static partial class NativeMethods
     {
         if (previous.PrivilegeCount > 0)
         {
-            AdjustTokenPrivileges(token, false, in previous, 0, out _, out _);
+            AdjustTokenPrivilegesNoPrevious(token, false, in previous, 0, IntPtr.Zero, IntPtr.Zero);
         }
 
         CloseHandle(token);

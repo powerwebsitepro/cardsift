@@ -1,4 +1,4 @@
-# TEMPORARY: investigates the flaky FileWalker access-denied test. Not for merging.
+# TEMPORARY: checks the fix for the flaky FileWalker access-denied test. Not for merging.
 name: Diagnose flaky test
 
 on:
@@ -9,11 +9,21 @@ on:
 permissions:
   contents: read
 
+env:
+  FILTER: FullyQualifiedName~A_folder_that_cannot_be_listed_is_reported_as_access_denied
+
 jobs:
-  regression:
-    name: Restore regression test, before the fix
+  alone:
+    name: Test alone, 60 times (${{ matrix.shell }})
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [pwsh, bash]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,5 +31,56 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - run: dotnet build tests/Cardsift.Scanning.Tests -c Release
-      - run: dotnet test tests/Cardsift.Scanning.Tests --no-build -c Release --filter "FullyQualifiedName~Turning_backup_rights|FullyQualifiedName~A_folder_that_cannot_be_listed" --logger "console;verbosity=normal"
+      - run: whoami /priv
+      - run: dotnet build --configuration Release
+      - name: Run 60 times
+        run: |
+          pass=0; fail=0
+          for i in $(seq 1 60); do
+            if dotnet test tests/Cardsift.Scanning.Tests --no-build -c Release --filter "$FILTER" > "run$i.txt" 2>&1; then
+              pass=$((pass+1)); echo "run $i: $(grep -h 'Passed!\|Total tests\|Passed:' "run$i.txt" | tr -s ' ' | tr '\n' ' ')"
+            else
+              fail=$((fail+1)); echo "::warning::run $i failed"; cat "run$i.txt"
+            fi
+          done
+          echo "passed $pass, failed $fail"
+          [ "$fail" -eq 0 ]
+        if: matrix.shell == 'bash'
+      - name: Run 60 times
+        if: matrix.shell == 'pwsh'
+        run: |
+          $pass = 0; $fail = 0
+          foreach ($i in 1..60) {
+            $out = dotnet test tests/Cardsift.Scanning.Tests --no-build -c Release --filter "$env:FILTER" 2>&1 | Out-String
+            if ($LASTEXITCODE -eq 0) { $pass++; "run ${i}: " + (($out -split "`n" | Select-String "Passed!") -join " ") }
+            else { $fail++; "::warning::run $i failed"; $out }
+          }
+          "passed $pass, failed $fail"
+          if ($fail -ne 0) { exit 1 }
+
+  sequential:
+    name: Whole suite one collection at a time, then Stryker (${{ matrix.n }})
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet tool restore
+      - name: Suite with DisableParallelization (as Stryker runs it)
+        working-directory: tests/Cardsift.Scanning.Tests
+        run: dotnet test --logger "console;verbosity=normal" -- RunConfiguration.DisableParallelization=true
+      - name: Stryker initial test run (few mutants)
+        working-directory: tests/Cardsift.Scanning.Tests
+        run: |
+          dotnet stryker --config-file ../../stryker-config.scanning.json -m "**/BackupRights.cs" --verbosity debug -r progress *> stryker.txt
+          Select-String -Path stryker.txt -Pattern "Number of tests found|Initial test run output|tests are failing|Killed|Survived"
+          if (Select-String -Path stryker.txt -Pattern "tests are failing" -Quiet) { exit 1 }
+          exit 0
