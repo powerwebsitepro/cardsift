@@ -921,4 +921,184 @@ public class PdfTests
         (ScanResult r, _) = ScanOne(OnePage($"BT /F1 12 Tf {deep} TJ ET", more: b => b.Add($"<</A {deep}>>")));
         Assert.Equal(0, r.ScanErrors);
     }
+
+    /// <summary>
+    /// A small PDF whose page shows a million glyphs in a font with 100,000 ranges, none of which holds them: a search
+    /// through them all would take minutes. The card number after them is still found.
+    /// </summary>
+    [Theory]
+    [InlineData("text")]
+    [InlineData("width")]
+    [InlineData("code space")]
+    public void Font_with_many_ranges_doesnt_stall_the_scan(string ranges)
+    {
+        const int Ranges = 100_000;
+        const int Glyphs = 1_000_000;
+        static string Repeat(string s) => new StringBuilder().Insert(0, s, Ranges).ToString();
+
+        var b = new PdfBuilder();
+        int map = b.AddStream("", Latin1("1 beginbfrange <0030> <0039> <0030> endbfrange "
+            + (ranges == "text" ? $"beginbfrange {Repeat("<F000><F000><0041>")} endbfrange" : "")
+            + (ranges == "code space" ? $"begincodespacerange {Repeat("<F000><F000>")} endcodespacerange" : "")));
+        int widths = b.Add($"<</W [{(ranges == "width" ? Repeat("9 9 1 ") : "")}]>>");
+        int font = b.Add($"<</Type /Font /Subtype /Type0 /Encoding /Identity-H /ToUnicode {map} 0 R /DescendantFonts [{widths} 0 R]>>");
+        string card = string.Concat(TestCards.GeneratedVisa.Select(c => $"00{(int)c:X2}"));
+        int content = b.AddStream("", Latin1($"BT /F1 12 Tf ({new string('\u0001', Glyphs * 2)}) Tj 0 -20 Td <{card}> Tj ET"));
+        byte[] pdf = b.Build(b.Pages($"<</Font <</F1 {font} 0 R>>>>", content));
+
+        using var t = new TempFolder();
+        string path = t.WriteBytes("doc.pdf", pdf);
+        using var scanner = new FileScanner();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // takes about a second
+        var events = new List<FileEvent>();
+        FileScanResult result = scanner.ScanEvents(path, events.Add, limit.Token);
+
+        Assert.Equal(1, result.PdfPages);
+        FileEvent found = Assert.Single(events);
+        Assert.Equal("page 1", found.Entry);
+        Assert.NotNull(found.Finding);
+    }
+
+    /// <summary>
+    /// A PDF to stop or pause in the middle of its page. The number after the end of the file is reported when the raw
+    /// pass ends, just before the pages are read. The page's text is too short to fill the buffer, so only the check at
+    /// each glyph can stop before its end, where the number in it would be reported too (the detector needs more text
+    /// after it to do that).
+    /// </summary>
+    private static byte[] ReportsJustBeforeItsPage()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}{new string('-', 300_000)}end) Tj ET"));
+        b.Updates.Add(Latin1(TestCards.GeneratedVisa));
+        return b.Build(b.Pages(F1, c));
+    }
+
+    [Fact]
+    public async Task Paused_scan_waits_in_the_middle_of_a_page()
+    {
+        using var t = new TempFolder();
+        string path = t.WriteBytes("doc.pdf", ReportsJustBeforeItsPage());
+        using var scanner = new FileScanner();
+        using var pause = new ScanPause();
+        using var paused = new SemaphoreSlim(0);
+        var entries = new List<string?>();
+        Task<FileScanResult> scan = Task.Run(() => scanner.ScanEvents(path, e =>
+        {
+            lock (entries)
+            {
+                entries.Add(e.Entry);
+            }
+
+            if (e.Entry is null)
+            {
+                pause.Pause();
+                paused.Release();
+            }
+        }, CancellationToken.None, pause));
+
+        Assert.True(await paused.WaitAsync(TimeSpan.FromSeconds(30)));
+        await Task.Delay(500); // the page takes much less
+        Assert.False(scan.IsCompleted);
+        lock (entries)
+        {
+            Assert.Equal([null], entries);
+        }
+
+        pause.Resume();
+        FileScanResult result = await scan.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(1, result.PdfPages);
+        Assert.Equal([null, "page 1"], entries);
+    }
+
+    [Fact]
+    public void Stopping_the_scan_stops_in_the_middle_of_a_page()
+    {
+        using var t = new TempFolder();
+        string path = t.WriteBytes("doc.pdf", ReportsJustBeforeItsPage());
+        using var scanner = new FileScanner();
+        using var stop = new CancellationTokenSource();
+        var entries = new List<string?>();
+        Assert.ThrowsAny<OperationCanceledException>(() => scanner.ScanEvents(path, e =>
+        {
+            entries.Add(e.Entry);
+            stop.Cancel();
+        }, stop.Token));
+        Assert.Equal([null], entries);
+        Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0, "read buffer not cleared");
+    }
+
+    /// <summary>
+    /// Small PDFs in which one long object is used many times over, by glyphs or by fonts: going through it at each use
+    /// would take minutes, and copying it gigabytes. The card number at the end is still found.
+    /// </summary>
+    [Theory]
+    [InlineData("text of a glyph")]
+    [InlineData("glyph name")]
+    [InlineData("width table of many fonts")]
+    [InlineData("width list of many fonts")]
+    [InlineData("width list many times in one font")]
+    [InlineData("differences of many fonts")]
+    public void Long_object_used_many_times_doesnt_stall_the_scan(string which)
+    {
+        static string Repeat(string s, int times) => new StringBuilder().Insert(0, s, times).ToString();
+        static string Composite(string cid, string more = "") => $"<</Subtype /Type0 /DescendantFonts [<<{cid}>>] {more}>>";
+
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int shared;
+        int fonts = 5000;
+        int glyphs = 1;
+        string font;
+        switch (which)
+        {
+            case "text of a glyph":
+                shared = b.AddStream("", Latin1($"1 beginbfchar <6161> <{Repeat("0041", 900_000)}> endbfchar"));
+                (font, fonts, glyphs) = (Composite("", $"/ToUnicode {shared} 0 R"), 1, 100_000);
+                break;
+            case "glyph name":
+                (font, fonts, glyphs) = ($"<</Subtype /Type1 /Encoding <</Differences [97 /uni{Repeat("0041", 100_000)}]>>>>", 1, 100_000);
+                break;
+            case "width table of many fonts":
+                shared = b.Add($"[{Repeat("9 9 1 ", 100_000)}]");
+                font = Composite($"/W {shared} 0 R");
+                break;
+            case "width list of many fonts":
+                shared = b.Add($"[{Repeat("1 ", 300_000)}]");
+                font = Composite($"/W [0 {shared} 0 R]");
+                break;
+            case "width list many times in one font":
+                shared = b.Add($"[{Repeat("1 ", 300_000)}]");
+                (font, fonts) = (Composite($"/W [{Repeat($"0 {shared} 0 R ", 50_000)}]"), 1);
+                break;
+            default:
+                shared = b.Add($"[65 {Repeat("/a ", 300_000)}]");
+                font = $"<</Subtype /Type1 /Encoding <</Differences {shared} 0 R>>>>";
+                break;
+        }
+
+        var resources = new StringBuilder("/F1 1 0 R ");
+        var content = new StringBuilder("BT ");
+        string text = new('a', glyphs * 2);
+        for (int i = 0; i < fonts; i++)
+        {
+            resources.Append($"/X{i} {b.Add(font)} 0 R ");
+            content.Append($"/X{i} 9 Tf ({text}) Tj ");
+        }
+
+        content.Append($"/F1 9 Tf 0 -20 Td ({TestCards.GeneratedVisa}) Tj ET");
+        int c = b.AddStream("", Latin1(content.ToString()));
+
+        using var t = new TempFolder();
+        string path = t.WriteBytes("doc.pdf", b.Build(b.Pages($"<</Font <<{resources}>>>>", c)));
+        using var scanner = new FileScanner();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // takes about a second
+        var events = new List<FileEvent>();
+        FileScanResult result = scanner.ScanEvents(path, events.Add, limit.Token);
+
+        Assert.Equal(1, result.PdfPages);
+        FileEvent found = Assert.Single(events);
+        Assert.Equal("page 1", found.Entry);
+        Assert.NotNull(found.Finding);
+    }
 }

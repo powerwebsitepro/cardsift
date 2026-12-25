@@ -313,12 +313,17 @@ internal sealed partial class FileScanner
 
         var fonts = new Dictionary<PdfDict, PdfFont>(ReferenceEqualityComparer.Instance);
         var maps = new PdfCMaps(s => DecodeFontMap(doc, file, s));
+        void Checkpoint()
+        {
+            cancellation.ThrowIfCancellationRequested();
+            pause?.WaitWhilePaused(cancellation);
+        }
+
         var sink = new PdfTextSink(_buffer, n =>
         {
             _session.Feed(_buffer.AsSpan(0, n), _findings);
             Emit(onEvent, _pdfEntry);
-            cancellation.ThrowIfCancellationRequested();
-            pause?.WaitWhilePaused(cancellation);
+            Checkpoint();
         });
 
         Memory<byte> DecodeForm(PdfStream form, int depth)
@@ -350,7 +355,7 @@ internal sealed partial class FileScanner
             return f;
         }
 
-        var extractor = new PdfTextExtractor(doc, Font, sink, DecodeForm);
+        var extractor = new PdfTextExtractor(doc, Font, sink, DecodeForm, Checkpoint);
         for (int i = 0; i < pages.Count; i++)
         {
             PdfPage page = pages[i];
