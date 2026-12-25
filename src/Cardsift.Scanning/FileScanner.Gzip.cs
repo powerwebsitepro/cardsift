@@ -19,6 +19,7 @@ internal sealed partial class FileScanner
     {
         used = _buffer.Count; // as for a ZIP: the decompressor can write more than a read reports
         StartArchive(stream.Length);
+        _archiveStarted = true;
         stream.Position = 0;
         using var data = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
         switch (ReadEntry(data, InflateRead, null, 0, onEvent, pause, cancellation))
