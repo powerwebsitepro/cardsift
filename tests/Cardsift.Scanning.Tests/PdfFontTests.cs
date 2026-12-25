@@ -75,6 +75,31 @@ public class PdfFontTests
     }
 
     [Fact]
+    public void Codespace_can_have_several_ranges_of_one_length()
+    {
+        var b = new PdfBuilder();
+        int cmap = b.AddStream("", Latin1(CMap( // Shift-JIS
+            "4 begincodespacerange\n<00> <80>\n<8140> <9FFC>\n<A0> <DF>\n<E040> <FCFC>\nendcodespacerange")), filter: null);
+        PdfFont f = Load(b, b.Add($"<</Subtype /Type0 /Encoding {cmap} 0 R>>"));
+
+        Assert.Equal([(1, 0x41u), (2, 0x8140u), (1, 0xB1u), (2, 0xE040u), (1, 0x80u), (2, 0x9FFCu)],
+            Codes(f, 0x41, 0x81, 0x40, 0xB1, 0xE0, 0x40, 0x80, 0x9F, 0xFC));
+    }
+
+    [Fact]
+    public void Codes_can_be_three_or_four_bytes()
+    {
+        var b = new PdfBuilder();
+        int cmap = b.AddStream("", Latin1(CMap(
+            "3 begincodespacerange\n<00> <7F>\n<8EA1A1> <8EFEFE>\n<8FA1A1A1> <8FFEFEFE>\nendcodespacerange")), filter: null);
+        PdfFont f = Load(b, b.Add($"<</Subtype /Type0 /Encoding {cmap} 0 R>>"));
+
+        // The last code is cut short, so nothing matches and it's read as codes of the shortest length.
+        Assert.Equal([(4, 0x8FA1A1A1u), (1, 0x41u), (3, 0x8EA1A1u), (4, 0x8FFEFEFEu), (1, 0x8Fu), (1, 0xA1u), (1, 0xA1u)],
+            Codes(f, 0x8F, 0xA1, 0xA1, 0xA1, 0x41, 0x8E, 0xA1, 0xA1, 0x8F, 0xFE, 0xFE, 0xFE, 0x8F, 0xA1, 0xA1));
+    }
+
+    [Fact]
     public void Shortest_code_is_cut_at_the_end_of_the_string()
     {
         var b = new PdfBuilder();
@@ -381,6 +406,13 @@ public class PdfFontTests
     public void Standard_fonts_without_widths_get_typical_ones(string baseFont, double width)
     {
         Assert.Equal(width, Font($"<</Subtype /Type1 /BaseFont {baseFont}>>").Width(0x31));
+    }
+
+    [Fact]
+    public void Only_the_first_127_characters_of_a_font_name_count()
+    {
+        Assert.Equal(600, Font($"<</Subtype /Type1 /BaseFont /{new string('x', 120)}Courier>>").Width(0x31));
+        Assert.Equal(556, Font($"<</Subtype /Type1 /BaseFont /{new string('x', 121)}Courier>>").Width(0x31));
     }
 
     [Fact]

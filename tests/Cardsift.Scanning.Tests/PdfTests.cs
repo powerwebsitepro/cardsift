@@ -959,20 +959,63 @@ public class PdfTests
         Assert.NotNull(found.Finding);
     }
 
-    [Fact]
-    public void Stopping_the_scan_stops_in_the_middle_of_a_page()
+    /// <summary>
+    /// A PDF to stop or pause in the middle of its page. The number after the end of the file is reported when the raw
+    /// pass ends, just before the pages are read. The page's text is too short to fill the buffer, so only the check at
+    /// each glyph can stop before its end, where the number in it would be reported too (the detector needs more text
+    /// after it to do that).
+    /// </summary>
+    private static byte[] ReportsJustBeforeItsPage()
     {
-        // The number after the end of the file is reported when the raw pass ends, just before the pages are read. The
-        // page's text is too short to fill the buffer, so only the check at each glyph can stop before
-        // its end, where the number in it would be reported too (the detector needs more text after it to do that).
         var b = new PdfBuilder();
         b.Helvetica();
         int c = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}{new string('-', 300_000)}end) Tj ET"));
         b.Updates.Add(Latin1(TestCards.GeneratedVisa));
-        byte[] pdf = b.Build(b.Pages(F1, c));
+        return b.Build(b.Pages(F1, c));
+    }
 
+    [Fact]
+    public async Task Paused_scan_waits_in_the_middle_of_a_page()
+    {
         using var t = new TempFolder();
-        string path = t.WriteBytes("doc.pdf", pdf);
+        string path = t.WriteBytes("doc.pdf", ReportsJustBeforeItsPage());
+        using var scanner = new FileScanner();
+        using var pause = new ScanPause();
+        using var paused = new SemaphoreSlim(0);
+        var entries = new List<string?>();
+        Task<FileScanResult> scan = Task.Run(() => scanner.ScanEvents(path, e =>
+        {
+            lock (entries)
+            {
+                entries.Add(e.Entry);
+            }
+
+            if (e.Entry is null)
+            {
+                pause.Pause();
+                paused.Release();
+            }
+        }, CancellationToken.None, pause));
+
+        Assert.True(await paused.WaitAsync(TimeSpan.FromSeconds(30)));
+        await Task.Delay(500); // the page takes much less
+        Assert.False(scan.IsCompleted);
+        lock (entries)
+        {
+            Assert.Equal([null], entries);
+        }
+
+        pause.Resume();
+        FileScanResult result = await scan.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(1, result.PdfPages);
+        Assert.Equal([null, "page 1"], entries);
+    }
+
+    [Fact]
+    public void Stopping_the_scan_stops_in_the_middle_of_a_page()
+    {
+        using var t = new TempFolder();
+        string path = t.WriteBytes("doc.pdf", ReportsJustBeforeItsPage());
         using var scanner = new FileScanner();
         using var stop = new CancellationTokenSource();
         var entries = new List<string?>();
