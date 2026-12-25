@@ -31,10 +31,20 @@ internal sealed class PdfFont
         null, "‘", "’", "“", "”", "•", "–", "—", "˜", "™", "š", "›", "œ", null, "ž", "Ÿ",
     ];
 
-    private readonly Dictionary<uint, double> _widths = [];
-    private readonly RangeMap<double> _widthRanges = new();
+    // How much of a /Differences array is read: twice what it takes to give each of the 256 codes its own number and
+    // name. Thousands of fonts can share one array.
+    private const int MaxDifferences = 1024;
 
-    // Shared with the other fonts that use the same maps.
+    // The longest glyph name that's read: uniXXXX... for the most text one code stands for.
+    private const int MaxGlyphName = 3 + (4 * PdfCMap.MaxText);
+
+    // How much of a font's name is looked at: the longest a PDF name may be (Annex C).
+    private const int MaxFontName = 127;
+
+    private readonly Dictionary<uint, double> _widths = []; // a simple font's
+
+    // Shared with the other fonts that use the same maps and widths.
+    private PdfCidWidths? _cidWidths;
     private PdfCodespace _codespace = new();
     private PdfCMap? _toUnicode;
     private string?[]? _simple;
@@ -103,11 +113,11 @@ internal sealed class PdfFont
             return w;
         }
 
-        return _widthRanges.TryGet(code, out _, out double width) ? width : _defaultWidth;
+        return _cidWidths?.Width(code) ?? _defaultWidth;
     }
 
     /// <summary>
-    /// Reads the font dictionary <paramref name="font"/>, with its CMaps from <paramref name="maps"/>.
+    /// Reads the font dictionary <paramref name="font"/>, with its CMaps and CID widths from <paramref name="maps"/>.
     /// </summary>
     /// <remarks>
     /// The code space is the one in <c>/Encoding</c>, or if that has none, in <c>/ToUnicode</c>, and only for a composite
@@ -130,7 +140,7 @@ internal sealed class PdfFont
             if (cid is not null)
             {
                 f._defaultWidth = doc.NumberOf(cid["DW"]) ?? 1000;
-                f.ReadCidWidths(doc, doc.Resolve(cid["W"]) as PdfArray);
+                f._cidWidths = doc.Resolve(cid["W"]) is PdfArray w ? maps.Widths(doc, w) : null;
             }
             else
             {
@@ -177,7 +187,7 @@ internal sealed class PdfFont
         if (doc.Resolve(dict["Differences"]) is PdfArray differences)
         {
             int code = 0;
-            foreach (PdfValue v in differences.Items)
+            foreach (PdfValue v in differences.Items.Take(MaxDifferences))
             {
                 switch (doc.Resolve(v))
                 {
@@ -236,6 +246,11 @@ internal sealed class PdfFont
     /// <summary>The text for a glyph name (section 9.10.2, Adobe Glyph List): ASCII names, <c>uniXXXX</c> and <c>uXXXX</c>.</summary>
     private static string? GlyphText(string name)
     {
+        if (name.Length > MaxGlyphName)
+        {
+            return null;
+        }
+
         int dot = name.IndexOf('.', StringComparison.Ordinal);
         if (dot > 0)
         {
@@ -306,6 +321,7 @@ internal sealed class PdfFont
     {
         PdfDict? descriptor = doc.Dict(font["FontDescriptor"]);
         string baseFont = doc.NameOf(font["BaseFont"]) ?? "";
+        baseFont = baseFont[..Math.Min(baseFont.Length, MaxFontName)];
 
         // The 14 standard fonts may have no widths. Close enough for spacing: Courier is 600 units throughout, and
         // Times digits 500; Helvetica digits are 556.
@@ -322,48 +338,6 @@ internal sealed class PdfFont
                 {
                     _widths[(uint)(first + i)] = w;
                 }
-            }
-        }
-    }
-
-    /// <summary>Reads a CID font's <c>/W</c> array (section 9.7.4.3): <c>c [w1 w2 ...]</c> and <c>cfirst clast w</c>.</summary>
-    private void ReadCidWidths(PdfDocument doc, PdfArray? w)
-    {
-        if (w is null)
-        {
-            return;
-        }
-
-        List<PdfValue> items = w.Items;
-        for (int i = 0; i + 1 < items.Count;)
-        {
-            double first = doc.NumberOf(items[i]) ?? -1;
-            if (first < 0)
-            {
-                i++;
-                continue;
-            }
-
-            if (doc.Resolve(items[i + 1]) is PdfArray list)
-            {
-                for (int k = 0; k < list.Items.Count && _widths.Count < 1_000_000; k++)
-                {
-                    if (doc.NumberOf(list.Items[k]) is double width)
-                    {
-                        _widths[(uint)first + (uint)k] = width;
-                    }
-                }
-
-                i += 2;
-            }
-            else if (i + 2 < items.Count && doc.NumberOf(items[i + 1]) is double last && doc.NumberOf(items[i + 2]) is double width && last >= first)
-            {
-                _widthRanges.Add((uint)first, (uint)Math.Min(last, uint.MaxValue), width);
-                i += 3;
-            }
-            else
-            {
-                i++;
             }
         }
     }

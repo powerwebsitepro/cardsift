@@ -984,4 +984,78 @@ public class PdfTests
         Assert.Equal([null], entries);
         Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0, "read buffer not cleared");
     }
+
+    /// <summary>
+    /// Small PDFs in which one long object is used many times over, by glyphs or by fonts: going through it at each use
+    /// would take minutes, and copying it gigabytes. The card number at the end is still found.
+    /// </summary>
+    [Theory]
+    [InlineData("text of a glyph")]
+    [InlineData("glyph name")]
+    [InlineData("width table of many fonts")]
+    [InlineData("width list of many fonts")]
+    [InlineData("width list many times in one font")]
+    [InlineData("differences of many fonts")]
+    public void Long_object_used_many_times_doesnt_stall_the_scan(string which)
+    {
+        static string Repeat(string s, int times) => new StringBuilder().Insert(0, s, times).ToString();
+        static string Composite(string cid, string more = "") => $"<</Subtype /Type0 /DescendantFonts [<<{cid}>>] {more}>>";
+
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int shared;
+        int fonts = 5000;
+        int glyphs = 1;
+        string font;
+        switch (which)
+        {
+            case "text of a glyph":
+                shared = b.AddStream("", Latin1($"1 beginbfchar <6161> <{Repeat("0041", 900_000)}> endbfchar"));
+                (font, fonts, glyphs) = (Composite("", $"/ToUnicode {shared} 0 R"), 1, 100_000);
+                break;
+            case "glyph name":
+                (font, fonts, glyphs) = ($"<</Subtype /Type1 /Encoding <</Differences [97 /uni{Repeat("0041", 100_000)}]>>>>", 1, 100_000);
+                break;
+            case "width table of many fonts":
+                shared = b.Add($"[{Repeat("9 9 1 ", 100_000)}]");
+                font = Composite($"/W {shared} 0 R");
+                break;
+            case "width list of many fonts":
+                shared = b.Add($"[{Repeat("1 ", 300_000)}]");
+                font = Composite($"/W [0 {shared} 0 R]");
+                break;
+            case "width list many times in one font":
+                shared = b.Add($"[{Repeat("1 ", 300_000)}]");
+                (font, fonts) = (Composite($"/W [{Repeat($"0 {shared} 0 R ", 50_000)}]"), 1);
+                break;
+            default:
+                shared = b.Add($"[65 {Repeat("/a ", 300_000)}]");
+                font = $"<</Subtype /Type1 /Encoding <</Differences {shared} 0 R>>>>";
+                break;
+        }
+
+        var resources = new StringBuilder("/F1 1 0 R ");
+        var content = new StringBuilder("BT ");
+        string text = new('a', glyphs * 2);
+        for (int i = 0; i < fonts; i++)
+        {
+            resources.Append($"/X{i} {b.Add(font)} 0 R ");
+            content.Append($"/X{i} 9 Tf ({text}) Tj ");
+        }
+
+        content.Append($"/F1 9 Tf 0 -20 Td ({TestCards.GeneratedVisa}) Tj ET");
+        int c = b.AddStream("", Latin1(content.ToString()));
+
+        using var t = new TempFolder();
+        string path = t.WriteBytes("doc.pdf", b.Build(b.Pages($"<</Font <<{resources}>>>>", c)));
+        using var scanner = new FileScanner();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // takes about a second
+        var events = new List<FileEvent>();
+        FileScanResult result = scanner.ScanEvents(path, events.Add, limit.Token);
+
+        Assert.Equal(1, result.PdfPages);
+        FileEvent found = Assert.Single(events);
+        Assert.Equal("page 1", found.Entry);
+        Assert.NotNull(found.Finding);
+    }
 }

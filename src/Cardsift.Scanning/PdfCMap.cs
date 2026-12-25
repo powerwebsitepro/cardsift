@@ -12,6 +12,12 @@ internal sealed class PdfCMap
     /// <summary>The largest CMap that's read.</summary>
     public const int MaxSize = 4 << 20;
 
+    /// <summary>
+    /// The most UTF-16 text one code stands for, in characters: the 512 bytes section 9.10.3 allows. The rest is left
+    /// out: a file of a few KB could otherwise show a text of megabytes at every glyph.
+    /// </summary>
+    public const int MaxText = 256;
+
     private readonly Dictionary<uint, string> _chars = [];
     private readonly RangeMap<(string? Start, string[]? List)> _ranges = new();
 
@@ -138,7 +144,20 @@ internal sealed class PdfCMap
         return c;
     }
 
-    private static string Utf16(byte[] bytes) => Encoding.BigEndianUnicode.GetString(bytes, 0, bytes.Length & ~1);
+    private static string Utf16(byte[] bytes)
+    {
+        int length = bytes.Length & ~1;
+        if (length > MaxText * 2)
+        {
+            length = MaxText * 2;
+            if (char.IsHighSurrogate((char)((bytes[length - 2] << 8) | bytes[length - 1])))
+            {
+                length -= 2; // its other half is left out
+            }
+        }
+
+        return Encoding.BigEndianUnicode.GetString(bytes, 0, length);
+    }
 }
 
 /// <summary>The code space of a CMap: which character codes are 1, 2, 3 or 4 bytes long (section 9.7.6.2).</summary>
@@ -166,13 +185,14 @@ internal sealed class PdfCodespace
 }
 
 /// <summary>
-/// The CMaps of one PDF's fonts. <paramref name="decode"/> decodes a stream into ordinary memory, or returns
+/// The CMaps and width tables of one PDF's fonts, each read once and shared. <paramref name="decode"/> decodes a stream into ordinary memory, or returns
 /// <see langword="null"/> when it can't. It's called once per stream, however many fonts use it and whether or not it
 /// worked, so the work stays in proportion to the size of the PDF.
 /// </summary>
 internal sealed class PdfCMaps(Func<PdfStream, byte[]?> decode)
 {
     private readonly Dictionary<PdfStream, PdfCMap?> _maps = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PdfArray, PdfCidWidths> _widths = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The CMap in <paramref name="stream"/>; <see langword="null"/> when it can't be decoded.</summary>
     public PdfCMap? Get(PdfStream stream)
@@ -193,5 +213,17 @@ internal sealed class PdfCMaps(Func<PdfStream, byte[]?> decode)
         }
 
         return map;
+    }
+
+    /// <summary>The widths in the <c>/W</c> array <paramref name="w"/> of a CID font in <paramref name="doc"/>.</summary>
+    public PdfCidWidths Widths(PdfDocument doc, PdfArray w)
+    {
+        if (!_widths.TryGetValue(w, out PdfCidWidths? widths))
+        {
+            widths = new PdfCidWidths(doc, w);
+            _widths[w] = widths;
+        }
+
+        return widths;
     }
 }
