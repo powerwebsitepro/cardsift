@@ -46,6 +46,9 @@ internal sealed partial class FileScanner
     // How many annotations on one page have their appearance read; the rest are read in the third pass.
     private const int MaxAnnotationsPerPage = 2000;
 
+    // The size of the file on disk when it's a PDF read whole into memory, otherwise null (see ReadSoFar).
+    private long? _pdfLength;
+
     // Per file on disk: PDFs opened (more than one in an archive) and their pages read.
     private long _pdfsOpened;
     private long _pdfPages;
@@ -124,15 +127,20 @@ internal sealed partial class FileScanner
             stream.Position = 0;
             stream.ReadExactly(file);
             StartArchive(length);
+            _pdfLength = length;
             if (!ReadPdfFile(file, null, 0, onEvent, pause, cancellation))
             {
                 onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
             }
 
-            return new FileScanResult(FileOutcome.Scanned, length + _expanded - _pdfCopied, IsPdf: _pdfsOpened > 0, PdfPages: _pdfPages,
-                ArchiveEntries: _entries, NestedArchives: _nestedOpened, NestedNotLocked: _nestedNotLocked);
+            return PdfResult(length);
         }
     }
+
+    // The PDF on disk is the only one opened: one inside it is scanned raw.
+    private FileScanResult PdfResult(long length) => new(FileOutcome.Scanned, length + _expanded - _pdfCopied,
+        IsPdf: _pdfOpened, PdfPages: _pdfPages, ArchiveEntries: _entries, NestedArchives: _nestedOpened,
+        NestedNotLocked: _nestedNotLocked);
 
     /// <summary>
     /// Reads the PDF entry <paramref name="name"/> (<see langword="null"/> in a gzip file on disk) whose first

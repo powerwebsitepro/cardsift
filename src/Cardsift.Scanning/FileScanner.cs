@@ -121,6 +121,8 @@ internal sealed partial class FileScanner : IDisposable
         long total = 0;
         bool container = false;
         bool pdfNotLocked = false;
+        _archiveStarted = false;
+        _pdfLength = null;
         try
         {
             _session.Reset();
@@ -197,7 +199,8 @@ internal sealed partial class FileScanner : IDisposable
         catch (Exception ex) when (BelongsToFile(ex))
         {
             used = _buffer.Count; // a failed read may have written part of the buffer without saying how much
-            return Failed(ex) with { Bytes = total };
+            FileScanResult failed = Failed(ex);
+            return ReadSoFar(total) with { Outcome = failed.Outcome, Reason = failed.Reason, Error = failed.Error };
         }
         finally
         {
@@ -206,6 +209,16 @@ internal sealed partial class FileScanner : IDisposable
             _findings.Clear();
         }
     }
+
+    /// <summary>
+    /// The totals of a file that couldn't be read to its end, so they match the findings already reported.
+    /// <paramref name="total"/> is what was read of a file scanned raw. A ZIP or gzip file counts as opened only if
+    /// something in it could be read, like a damaged one.
+    /// </summary>
+    private FileScanResult ReadSoFar(long total) =>
+        _pdfLength is { } length ? PdfResult(length)
+        : _archiveStarted && _expanded > 0 ? ArchiveResult()
+        : new FileScanResult(FileOutcome.Scanned, total);
 
     private void Emit(Action<FileEvent> onEvent, string? entry)
     {

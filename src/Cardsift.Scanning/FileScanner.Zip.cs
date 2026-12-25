@@ -26,6 +26,9 @@ internal sealed partial class FileScanner
     // How much of a compressed entry is passed to the detector at a time.
     private const int EntryBlockSize = 64 << 10;
 
+    // The file on disk is a ZIP or gzip file: ReadSoFar reports the counts below when it can't be read to its end.
+    private bool _archiveStarted;
+
     // Per ZIP or gzip file on disk: the most its contents may expand to, how much they have, and what was read.
     private long _budget;
     private long _expanded;
@@ -81,6 +84,7 @@ internal sealed partial class FileScanner
         // write and then throw (a wrong checksum), so the whole buffer is cleared after a ZIP, not just what was read.
         used = _buffer.Count;
         StartArchive(stream.Length);
+        _archiveStarted = true;
         stream.Position = 0;
         switch (ReadZipEntries(stream, null, 0, onEvent, pause, cancellation))
         {
