@@ -111,9 +111,11 @@ internal sealed class PdfTextSink(ArraySegment<byte> buffer, Action<int> flush)
 /// returns the form's decoded content (in locked memory) or an empty span.</para>
 /// <para>Only text matters here; paths, images and colours are ignored. Operators are taken as they come, so a damaged
 /// stream gives what can be read of it.</para>
+/// <para><paramref name="checkpoint"/> is called for each glyph and may throw to stop: a page can hold millions of them,
+/// and little or none of their text may reach the sink.</para>
 /// </remarks>
 internal sealed class PdfTextExtractor(PdfDocument doc, Func<PdfDict, PdfFont> font, PdfTextSink sink,
-    Func<PdfStream, int, Memory<byte>> decodeForm)
+    Func<PdfStream, int, Memory<byte>> decodeForm, Action? checkpoint = null)
 {
     /// <summary>How deep forms may draw other forms.</summary>
     public const int MaxFormDepth = 8;
@@ -382,6 +384,7 @@ internal sealed class PdfTextExtractor(PdfDocument doc, Func<PdfDict, PdfFont> f
         PdfFont f = gs.Font;
         for (int i = 0; i < bytes.Length;)
         {
+            checkpoint?.Invoke();
             int n = f.NextCode(bytes, i, out uint code);
             i += n;
             PdfMatrix trm = tm.Times(gs.Ctm);

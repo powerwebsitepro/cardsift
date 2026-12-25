@@ -13,14 +13,14 @@ internal sealed class PdfCMap
     public const int MaxSize = 4 << 20;
 
     private readonly Dictionary<uint, string> _chars = [];
-    private readonly List<(uint Low, uint High, string? Start, string[]? List)> _ranges = [];
+    private readonly RangeMap<(string? Start, string[]? List)> _ranges = new();
 
     private PdfCMap()
     {
     }
 
-    /// <summary>The ranges of character codes of each length; empty when the CMap has none.</summary>
-    public List<(int Bytes, uint Low, uint High)> Codespace { get; } = [];
+    /// <summary>The character codes of each length; empty when the CMap has none.</summary>
+    public PdfCodespace Codespace { get; } = new();
 
     /// <summary>
     /// Whether the CMap covers <paramref name="code"/>. Its <paramref name="text"/> can still be
@@ -33,14 +33,9 @@ internal sealed class PdfCMap
             return true;
         }
 
-        foreach (var r in _ranges)
+        if (_ranges.TryGet(code, out uint low, out var r))
         {
-            if (code < r.Low || code > r.High)
-            {
-                continue;
-            }
-
-            uint delta = code - r.Low;
+            uint delta = code - low;
             if (r.List is { } list)
             {
                 text = delta < list.Length ? list[delta] : null;
@@ -87,7 +82,7 @@ internal sealed class PdfCMap
                         {
                             if (operands[i] is byte[] { Length: >= 1 and <= 4 } low && operands[i + 1] is byte[] high && high.Length == low.Length)
                             {
-                                map.Codespace.Add((low.Length, Code(low), Code(high)));
+                                map.Codespace.Add(low.Length, Code(low), Code(high));
                             }
                         }
                     }
@@ -111,10 +106,10 @@ internal sealed class PdfCMap
                                 switch (operands[i + 2])
                                 {
                                     case byte[] dst:
-                                        map._ranges.Add((Code(low), Code(high), Utf16(dst), null));
+                                        map._ranges.Add(Code(low), Code(high), (Utf16(dst), null));
                                         break;
                                     case string[] list:
-                                        map._ranges.Add((Code(low), Code(high), null, list));
+                                        map._ranges.Add(Code(low), Code(high), (null, list));
                                         break;
                                 }
                             }
@@ -144,6 +139,30 @@ internal sealed class PdfCMap
     }
 
     private static string Utf16(byte[] bytes) => Encoding.BigEndianUnicode.GetString(bytes, 0, bytes.Length & ~1);
+}
+
+/// <summary>The code space of a CMap: which character codes are 1, 2, 3 or 4 bytes long (section 9.7.6.2).</summary>
+internal sealed class PdfCodespace
+{
+    /// <summary>The most bytes a code has.</summary>
+    public const int MaxBytes = 4;
+
+    private readonly RangeMap<bool>?[] _byLength = new RangeMap<bool>?[MaxBytes + 1];
+
+    /// <summary>How many bytes the shortest codes have; 0 when there are none.</summary>
+    public int Shortest { get; private set; }
+
+    public bool IsEmpty => Shortest == 0;
+
+    /// <summary>Adds the codes <paramref name="low"/> to <paramref name="high"/> of <paramref name="bytes"/> bytes.</summary>
+    public void Add(int bytes, uint low, uint high)
+    {
+        (_byLength[bytes] ??= new RangeMap<bool>()).Add(low, high, true);
+        Shortest = IsEmpty ? bytes : Math.Min(Shortest, bytes);
+    }
+
+    /// <summary>Whether <paramref name="code"/> is a code of <paramref name="bytes"/> bytes.</summary>
+    public bool Contains(int bytes, uint code) => _byLength[bytes] is { } ranges && ranges.TryGet(code, out _, out _);
 }
 
 /// <summary>

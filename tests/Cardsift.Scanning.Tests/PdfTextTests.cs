@@ -30,7 +30,8 @@ public class PdfTextTests
 
         public int BufferSize { get; init; } = 4096;
 
-        public string Run(string content, string resources = Resources, Action<PdfTextExtractor>? before = null, bool formsDecode = true)
+        public string Run(string content, string resources = Resources, Action<PdfTextExtractor>? before = null, bool formsDecode = true,
+            Action? checkpoint = null)
         {
             int res = Builder.Add(resources);
             byte[] file = Builder.Build(res);
@@ -43,7 +44,7 @@ public class PdfTextTests
                 {
                     FormDepths.Add(depth);
                     return formsDecode ? file.AsSpan(s.Start, s.Length).ToArray() : Memory<byte>.Empty;
-                });
+                }, checkpoint);
             before?.Invoke(extractor);
             extractor.Run(Latin1(content), doc.Dict(new PdfRef(res)), PdfMatrix.Identity);
             sink.Flush();
@@ -716,5 +717,18 @@ public class PdfTextTests
         Assert.Equal(m, PdfMatrix.Identity.Times(m));
         Assert.Equal(new PdfMatrix(1, 0, 0, 1, 3, 4), PdfMatrix.Translate(3, 4));
         Assert.Equal(new PdfMatrix(1, 0, 0, 1, 0, 0), PdfMatrix.Identity);
+    }
+
+    [Fact]
+    public void Checkpoint_is_called_for_each_glyph_even_when_no_text_comes_out()
+    {
+        // The map gives a control character for "a", which isn't written.
+        var page = new Page();
+        int map = page.Builder.AddStream("", Latin1("1 beginbfchar <61> <0001> endbfchar"), filter: null);
+        int font = page.Builder.Add($"<</Subtype /Type1 /BaseFont /Courier /ToUnicode {map} 0 R>>");
+        int calls = 0;
+        string text = page.Run("BT /F3 10 Tf (aaa) Tj [(aa) 5 (a)] TJ ET", $"<</Font <</F3 {font} 0 R>>>>", checkpoint: () => calls++);
+        Assert.Equal("", text);
+        Assert.Equal(6, calls);
     }
 }

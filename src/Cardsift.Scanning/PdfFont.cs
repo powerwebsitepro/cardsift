@@ -32,10 +32,10 @@ internal sealed class PdfFont
     ];
 
     private readonly Dictionary<uint, double> _widths = [];
-    private readonly List<(uint Low, uint High, double Width)> _widthRanges = [];
+    private readonly RangeMap<double> _widthRanges = new();
 
     // Shared with the other fonts that use the same maps.
-    private List<(int Bytes, uint Low, uint High)> _codespace = [];
+    private PdfCodespace _codespace = new();
     private PdfCMap? _toUnicode;
     private string?[]? _simple;
     private double _defaultWidth = 500;
@@ -56,7 +56,7 @@ internal sealed class PdfFont
     /// <summary>Reads the code starting at <paramref name="i"/> and returns how many bytes it has.</summary>
     public int NextCode(ReadOnlySpan<byte> s, int i, out uint code)
     {
-        if (_codespace.Count == 0)
+        if (_codespace.IsEmpty)
         {
             int n = Composite && i + 1 < s.Length ? 2 : 1;
             code = n == 2 ? (uint)((s[i] << 8) | s[i + 1]) : s[i];
@@ -64,20 +64,17 @@ internal sealed class PdfFont
         }
 
         code = 0;
-        for (int n = 1; n <= 4 && i + n <= s.Length; n++)
+        for (int n = 1; n <= PdfCodespace.MaxBytes && i + n <= s.Length; n++)
         {
             code = (code << 8) | s[i + n - 1];
-            foreach (var r in _codespace)
+            if (_codespace.Contains(n, code))
             {
-                if (r.Bytes == n && code >= r.Low && code <= r.High)
-                {
-                    return n;
-                }
+                return n;
             }
         }
 
         // No range matches: take the shortest code length, as section 9.7.6.3 suggests.
-        int shortest = Math.Min(_codespace.Min(r => r.Bytes), s.Length - i);
+        int shortest = Math.Min(_codespace.Shortest, s.Length - i);
         code = 0;
         for (int k = 0; k < shortest; k++)
         {
@@ -106,15 +103,7 @@ internal sealed class PdfFont
             return w;
         }
 
-        foreach (var r in _widthRanges)
-        {
-            if (code >= r.Low && code <= r.High)
-            {
-                return r.Width;
-            }
-        }
-
-        return _defaultWidth;
+        return _widthRanges.TryGet(code, out _, out double width) ? width : _defaultWidth;
     }
 
     /// <summary>
@@ -162,7 +151,7 @@ internal sealed class PdfFont
         if (doc.Resolve(font["ToUnicode"]) is PdfStream toUnicode && maps.Get(toUnicode) is { } map)
         {
             f._toUnicode = map;
-            if (f.Composite && f._codespace.Count == 0)
+            if (f.Composite && f._codespace.IsEmpty)
             {
                 f._codespace = map.Codespace;
             }
@@ -369,7 +358,7 @@ internal sealed class PdfFont
             }
             else if (i + 2 < items.Count && doc.NumberOf(items[i + 1]) is double last && doc.NumberOf(items[i + 2]) is double width && last >= first)
             {
-                _widthRanges.Add(((uint)first, (uint)Math.Min(last, uint.MaxValue), width));
+                _widthRanges.Add((uint)first, (uint)Math.Min(last, uint.MaxValue), width);
                 i += 3;
             }
             else
