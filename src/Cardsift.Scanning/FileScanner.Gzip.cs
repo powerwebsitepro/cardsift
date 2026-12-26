@@ -14,31 +14,28 @@ namespace Cardsift.Scanning;
 /// </remarks>
 internal sealed partial class FileScanner
 {
-    private FileScanResult ReadGzip(Stream stream, Action<FileEvent> onEvent, ScanPause? pause,
-        CancellationToken cancellation, ref int used)
+    private FileScanResult ReadGzip(Stream stream, ScanContext context, ArchiveTotals totals, ref int used)
     {
         used = _buffer.Count; // as for a ZIP: the decompressor can write more than a read reports
-        StartArchive(stream.Length);
-        _archiveStarted = true;
         stream.Position = 0;
         using var data = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
-        switch (ReadEntry(data, InflateRead, null, 0, onEvent, pause, cancellation))
+        switch (ReadEntry(data, InflateRead, null, 0, context, totals))
         {
             case EntryOutcome.Read:
-                _entries++;
+                totals.Entries++;
                 break;
             case EntryOutcome.TooLarge:
-                onEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
+                context.OnEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
                 break;
-            case EntryOutcome.Damaged when _expanded == 0:
+            case EntryOutcome.Damaged when totals.Expanded == 0:
                 return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Damaged); // nothing could be read
             case EntryOutcome.Damaged:
-                onEvent(FileEvent.NotScanned(null, NotScannedReason.Damaged)); // the start was scanned
+                context.OnEvent(FileEvent.NotScanned(null, NotScannedReason.Damaged)); // the start was scanned
                 break;
             default:
                 break; // media, or an archive inside
         }
 
-        return ArchiveResult();
+        return totals.ArchiveResult();
     }
 }

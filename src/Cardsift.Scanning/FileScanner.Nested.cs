@@ -28,31 +28,30 @@ internal sealed partial class FileScanner
     /// <summary>
     /// Opens the ZIP whose first <paramref name="n"/> bytes are in the read buffer and the rest in <paramref name="data"/>.
     /// </summary>
-    private EntryOutcome ReadInnerZip(Stream data, int n, string? name, Action<FileEvent> onEvent, ScanPause? pause,
-        CancellationToken cancellation)
+    private EntryOutcome ReadInnerZip(Stream data, int n, string? name, ScanContext context, ArchiveTotals totals)
     {
         using var copy = new EntryCopy();
-        switch (CopyEntry(data, n, NestedArchiveLimit, copy, pause, cancellation))
+        switch (CopyEntry(data, n, NestedArchiveLimit, copy, context, totals))
         {
             case CopyOutcome.OverLimit:
-                onEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
+                context.OnEvent(FileEvent.NotScanned(name, NotScannedReason.Container)); // too large to open
                 return EntryOutcome.Skipped;
             case CopyOutcome.NotLocked:
-                return NotLocked(name, onEvent);
+                return NotLocked(name, context, totals);
             case CopyOutcome.TooLarge:
                 return EntryOutcome.TooLarge;
         }
 
         ArraySegment<byte> zip = copy.Data;
         using var memory = new MemoryStream(zip.Array!, zip.Offset, zip.Count, writable: false);
-        switch (ReadZipEntries(memory, name, 1, onEvent, pause, cancellation))
+        switch (ReadZipEntries(memory, name, 1, context, totals))
         {
             case ArchiveOutcome.Damaged:
                 return EntryOutcome.Damaged;
             case ArchiveOutcome.TooLarge:
                 return EntryOutcome.TooLarge;
             default:
-                _nestedOpened++;
+                totals.NestedOpened++;
                 return EntryOutcome.Skipped; // its entries are counted, not the ZIP itself
         }
     }
@@ -61,14 +60,13 @@ internal sealed partial class FileScanner
     /// Decompresses the gzip file whose first <paramref name="n"/> bytes are in the read buffer and the rest in
     /// <paramref name="data"/>, and reads what's inside like an entry.
     /// </summary>
-    private EntryOutcome ReadInnerGzip(Stream data, int n, string? name, Action<FileEvent> onEvent,
-        ScanPause? pause, CancellationToken cancellation)
+    private EntryOutcome ReadInnerGzip(Stream data, int n, string? name, ScanContext context, ArchiveTotals totals)
     {
         // The first read has to move out of the read buffer, which the decompressed data goes into.
         LockedBuffer? start = CreateLockedBuffer(n);
         if (start is null)
         {
-            return NotLocked(name, onEvent);
+            return NotLocked(name, context, totals);
         }
 
         using (start)
@@ -76,10 +74,10 @@ internal sealed partial class FileScanner
             _buffer.AsSpan(0, n).CopyTo(start.Segment);
             using var joined = new JoinedStream(start.Segment[..n], data);
             using var gzip = new GZipStream(joined, CompressionMode.Decompress, leaveOpen: true);
-            EntryOutcome outcome = ReadEntry(gzip, InflateRead, name, 1, onEvent, pause, cancellation);
+            EntryOutcome outcome = ReadEntry(gzip, InflateRead, name, 1, context, totals);
             if (outcome != EntryOutcome.Damaged)
             {
-                _nestedOpened++;
+                totals.NestedOpened++;
             }
 
             return outcome;
@@ -111,8 +109,7 @@ internal sealed partial class FileScanner
     /// The buffer starts at twice what's been read and doubles as data arrives. The size the ZIP states for the entry
     /// isn't used: a tiny entry that claims 64 MB would have that much allocated and locked for it.
     /// </remarks>
-    private CopyOutcome CopyEntry(Stream data, int n, int limit, EntryCopy copy, ScanPause? pause,
-        CancellationToken cancellation)
+    private CopyOutcome CopyEntry(Stream data, int n, int limit, EntryCopy copy, ScanContext context, ArchiveTotals totals)
     {
         copy.Pending = n;
         if (n > limit)
@@ -145,12 +142,12 @@ internal sealed partial class FileScanner
                 return CopyOutcome.Copied;
             }
 
-            if (_expanded + read > _budget)
+            if (totals.Expanded + read > totals.Budget)
             {
                 return CopyOutcome.TooLarge;
             }
 
-            _expanded += read;
+            totals.Expanded += read;
             if (room <= 0)
             {
                 copy.Pending = read;
@@ -169,8 +166,7 @@ internal sealed partial class FileScanner
             }
 
             copy.Length += read;
-            cancellation.ThrowIfCancellationRequested();
-            pause?.WaitWhilePaused(cancellation);
+            context.Checkpoint();
         }
     }
 
@@ -190,10 +186,10 @@ internal sealed partial class FileScanner
         public void Dispose() => Buffer?.Dispose();
     }
 
-    private EntryOutcome NotLocked(string? name, Action<FileEvent> onEvent)
+    private static EntryOutcome NotLocked(string? name, ScanContext context, ArchiveTotals totals)
     {
-        _nestedNotLocked++;
-        onEvent(FileEvent.NotScanned(name, NotScannedReason.Container));
+        totals.NestedNotLocked++;
+        context.OnEvent(FileEvent.NotScanned(name, NotScannedReason.Container));
         return EntryOutcome.Skipped;
     }
 

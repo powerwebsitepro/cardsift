@@ -110,19 +110,18 @@ internal sealed partial class FileScanner : IDisposable
                 return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Redirected);
             }
 
-            return Read(stream, onEvent, pause, cancellation);
+            return Read(stream, new ScanContext(onEvent, pause, cancellation));
         }
     }
 
     // Any failure except cancellation is recorded for this file, and the scan goes on with the next one.
-    private FileScanResult Read(Stream stream, Action<FileEvent> onEvent, ScanPause? pause, CancellationToken cancellation)
+    private FileScanResult Read(Stream stream, ScanContext context)
     {
         int used = 0;
         long total = 0;
         bool container = false;
         bool pdfNotLocked = false;
-        _archiveStarted = false;
-        _pdfLength = null;
+        ArchiveTotals? totals = null; // set when the file is a ZIP or gzip file
         try
         {
             _session.Reset();
@@ -156,13 +155,15 @@ internal sealed partial class FileScanner : IDisposable
                     // only a stream that can seek; test streams that can't are skipped like other archives.
                     if (stream.CanSeek && ContainerFormats.IsZip(_buffer.AsSpan(0, n)))
                     {
-                        return ReadZip(stream, onEvent, pause, cancellation, ref used);
+                        totals = StartArchive(stream.Length);
+                        return ReadZip(stream, context, totals, ref used);
                     }
 
                     // Decompressed from the start, so it too needs a stream that can go back there.
                     if (stream.CanSeek && ContainerFormats.IsGzip(_buffer.AsSpan(0, n)))
                     {
-                        return ReadGzip(stream, onEvent, pause, cancellation, ref used);
+                        totals = StartArchive(stream.Length);
+                        return ReadGzip(stream, context, totals, ref used);
                     }
 
                     if (ContainerFormats.IsArchive(_buffer.AsSpan(0, n)))
@@ -174,7 +175,7 @@ internal sealed partial class FileScanner : IDisposable
                     // seek, are scanned raw and listed as containers, as before.
                     if (stream.CanSeek && ContainerFormats.IsPdf(_buffer.AsSpan(0, n)) && stream.Length <= PdfLimit)
                     {
-                        if (ReadPdf(stream, onEvent, pause, cancellation, ref used) is { } pdf)
+                        if (ReadPdf(stream, context, ref used) is { } pdf)
                         {
                             return pdf;
                         }
@@ -187,20 +188,20 @@ internal sealed partial class FileScanner : IDisposable
 
                 total += n;
                 _session.Feed(_buffer.AsSpan(0, n), _findings);
-                Emit(onEvent, null);
-                cancellation.ThrowIfCancellationRequested();
-                pause?.WaitWhilePaused(cancellation); // large files can take minutes, so pause between reads
+                Emit(context, null);
+                context.Checkpoint(); // large files can take minutes, so pause between reads
             }
 
             _session.Complete(_findings);
-            Emit(onEvent, null);
+            Emit(context, null);
             return new FileScanResult(FileOutcome.Scanned, total, IsContainer: container, PdfNotLocked: pdfNotLocked);
         }
         catch (Exception ex) when (BelongsToFile(ex))
         {
             used = _buffer.Count; // a failed read may have written part of the buffer without saying how much
-            FileScanResult failed = Failed(ex);
-            return ReadSoFar(total) with { Outcome = failed.Outcome, Reason = failed.Reason, Error = failed.Error };
+
+            // A ZIP or gzip file counts as opened only if something in it could be read, like a damaged one.
+            return Failed(ex, totals is { Expanded: > 0 } ? totals.ArchiveResult() : new FileScanResult(FileOutcome.Scanned, total));
         }
         finally
         {
@@ -210,21 +211,11 @@ internal sealed partial class FileScanner : IDisposable
         }
     }
 
-    /// <summary>
-    /// The totals of a file that couldn't be read to its end, so they match the findings already reported.
-    /// <paramref name="total"/> is what was read of a file scanned raw. A ZIP or gzip file counts as opened only if
-    /// something in it could be read, like a damaged one.
-    /// </summary>
-    private FileScanResult ReadSoFar(long total) =>
-        _pdfLength is { } length ? PdfResult(length)
-        : _archiveStarted && _expanded > 0 ? ArchiveResult()
-        : new FileScanResult(FileOutcome.Scanned, total);
-
-    private void Emit(Action<FileEvent> onEvent, string? entry)
+    private void Emit(ScanContext context, string? entry)
     {
         foreach (Finding f in _findings)
         {
-            onEvent(new FileEvent(f, entry));
+            context.OnEvent(new FileEvent(f, entry));
         }
 
         _findings.Clear();
@@ -238,6 +229,16 @@ internal sealed partial class FileScanner : IDisposable
         NotScannedReasonNames.Classify(ex) is { } reason
             ? new FileScanResult(FileOutcome.NotScanned, 0, reason)
             : new FileScanResult(FileOutcome.Error, 0, Error: ex);
+
+    /// <summary>
+    /// The result for a file that couldn't be read to its end: the totals in <paramref name="soFar"/>, so they match the
+    /// findings already reported.
+    /// </summary>
+    private static FileScanResult Failed(Exception ex, FileScanResult soFar)
+    {
+        FileScanResult failed = Failed(ex);
+        return soFar with { Outcome = failed.Outcome, Reason = failed.Reason, Error = failed.Error };
+    }
 
     public void Dispose()
     {
