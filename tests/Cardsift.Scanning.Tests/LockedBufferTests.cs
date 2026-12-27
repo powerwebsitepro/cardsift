@@ -26,7 +26,7 @@ public class LockedBufferTests
     public void Create_gives_a_usable_buffer_that_says_it_isnt_locked_when_windows_refuses()
     {
         // The read buffer: the scan goes on without the lock, and the log says so.
-        LockedBuffer buffer = LockedBuffer.Create(Size, _ => false);
+        using LockedBuffer buffer = LockedBuffer.Create(Size, _ => false);
         Assert.False(buffer.IsLocked);
         Assert.True(buffer.IsExcludedFromDumps); // still kept out of crash dumps
         Assert.False(buffer.IsDisposed);
