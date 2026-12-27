@@ -1001,4 +1001,60 @@ public class PdfInArchiveTests
 
         Assert.Empty(errors);
     }
+
+    [Fact]
+    public void Nothing_carries_over_from_one_file_to_the_next()
+    {
+        // Each file leaves something different behind: a spent limit, a listed problem, counts. Whatever a scanner read
+        // before, the next file must give what a new scanner gives for it.
+        byte[] damaged = Flate(Latin1(string.Concat(Enumerable.Range(0, 3000).Select(i => $"BT ({i * 7919 % 1009}) Tj ET\n"))));
+        damaged.AsSpan(damaged.Length / 2, 8).Fill(0xFF);
+        byte[] text = Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET");
+        (string Name, byte[] Data, NotScannedReason? Listed)[] files =
+        [
+            ("clean PDF", OnePage(), null),
+            ("clean ZIP", Zip(("a.pdf", WithAttachedZip(out _), true), ("b.txt", Latin1($"card {TestCards.GeneratedVisa}\n"), true)), null),
+            ("clean gzip", Gzip(OnePage()), null),
+            ("plain text", Latin1($"card {TestCards.GeneratedVisa}\n"), null),
+            ("damaged page", PageWith("/Filter /FlateDecode", damaged), NotScannedReason.Damaged),
+            ("unsupported page", PageWith("/Filter /RunLengthDecode", text), NotScannedReason.UnsupportedCompression),
+            ("needs a password", EncryptedPdf(Encryption("aes-128", "secret")), NotScannedReason.Encrypted),
+            ("repeats spent", Zip(("a.pdf", SameFormOnEveryPage(30, true, out _), true)), NotScannedReason.ArchiveTooLarge),
+            ("bomb", Zip(("a.pdf", OnePage(b => b.AddStream("", new byte[200_000])), false)), NotScannedReason.ArchiveTooLarge),
+        ];
+
+        byte[] current = [];
+        FileScanner Create() => new(_ => new MemoryStream(current, writable: false)) { ExpansionLimit = FewRepeats };
+        (FileScanResult Result, List<FileEvent> Events) Scan(FileScanner scanner, byte[] file)
+        {
+            current = file;
+            var events = new List<FileEvent>();
+            return (scanner.ScanEvents("a", events.Add, CancellationToken.None), events);
+        }
+
+        using FileScanner reused = Create();
+        foreach ((string name, byte[] data, NotScannedReason? listed) in files)
+        {
+            using FileScanner fresh = Create();
+            (FileScanResult result, List<FileEvent> events) = Scan(fresh, data);
+            Assert.Equal(listed, Skipped(events).Select(e => (NotScannedReason?)e.Reason).SingleOrDefault());
+
+            foreach ((string before, byte[] earlier, _) in files)
+            {
+                Scan(reused, earlier);
+                (FileScanResult again, List<FileEvent> eventsAgain) = Scan(reused, data);
+                Assert.True(result == again, $"{name} after {before}: {again}, not {result}");
+                Assert.True(events.SequenceEqual(eventsAgain), $"{name} after {before}: other findings or problems listed");
+            }
+        }
+    }
+
+    /// <summary>A one-page PDF whose content is <paramref name="data"/> as it is, with <paramref name="filter"/> in its dictionary.</summary>
+    private static byte[] PageWith(string filter, byte[] data)
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream(filter, data, filter: null);
+        return b.Build(b.Pages(F1, c));
+    }
 }

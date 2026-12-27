@@ -6,7 +6,7 @@ namespace Cardsift.Scanning.Tests;
 
 /// <summary>
 /// The totals of a ZIP, gzip or PDF file that can't be read to its end: what was scanned before the error still counts,
-/// like the findings in it. See ReadSoFar in FileScanner.cs.
+/// like the findings in it. See Failed in FileScanner.cs.
 /// </summary>
 public class ReadErrorTotalsTests
 {
