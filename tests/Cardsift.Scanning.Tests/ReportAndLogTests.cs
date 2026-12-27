@@ -244,49 +244,55 @@ public class ReportAndLogTests
     [Fact]
     public void Interrupted_scan_writes_its_summary_when_the_log_cant_be_written()
     {
-        // Stands in for a full disk: a lock past the end of the log makes every later write to it fail.
         using var t = new TempFolder();
         t.Write("a.txt", "x");
         using var cts = new CancellationTokenSource();
-        FileStream? logLock = null;
-        try
+        using var logLock = new LogLock();
+        ScanResult r = Scanner.Run(new ScanOptions
         {
-            ScanResult r = Scanner.Run(new ScanOptions
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.StandardUser,
+            BackupRightsOverride = false,
+            OpenFileOverride = path =>
             {
-                Targets = [t.Data],
-                BackgroundMode = false,
-                OutputRoot = t.Output,
-                RunModeOverride = RunMode.StandardUser,
-                BackupRightsOverride = false,
-                OpenFileOverride = path =>
-                {
-                    string log = Assert.Single(Directory.GetFiles(Path.Join(t.Output, "logs")));
-                    logLock = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                    logLock.Lock(logLock.Length, 1 << 20);
-                    cts.Cancel();
-                    return File.OpenRead(path);
-                },
-            }, null, cts.Token);
+                logLock.Take(Assert.Single(Directory.GetFiles(Path.Join(t.Output, "logs"))));
+                cts.Cancel();
+                return File.OpenRead(path);
+            },
+        }, null, cts.Token);
 
-            Assert.NotNull(logLock);
-            Assert.Equal(ExitCodes.Error, r.ExitCode); // the log is incomplete, as when the disk is full
-            JsonElement summary = Records(r)[^1];
-            Assert.Equal("summary", summary.GetProperty("type").GetString());
-            Assert.Equal("interrupted", summary.GetProperty("status").GetString());
-            Assert.DoesNotContain("Scan interrupted by the user.", ReadShared(logLock), StringComparison.Ordinal);
-        }
-        finally
+        Assert.Equal(ExitCodes.Error, r.ExitCode); // the log is incomplete, as when the disk is full
+        JsonElement summary = Records(r)[^1];
+        Assert.Equal("summary", summary.GetProperty("type").GetString());
+        Assert.Equal("interrupted", summary.GetProperty("status").GetString());
+        Assert.DoesNotContain("Scan interrupted by the user.", logLock.ReadLog(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Stands in for a full disk: locks the log from its current end on, so that every later write to it fails.
+    /// </summary>
+    private sealed class LogLock : IDisposable
+    {
+        private FileStream? _log;
+
+        public void Take(string path)
         {
-            logLock?.Dispose();
+            _log = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            _log.Lock(_log.Length, 1 << 20);
         }
 
-        static string ReadShared(FileStream log)
+        public string ReadLog()
         {
-            log.Position = 0;
-            var text = new byte[log.Length];
-            log.ReadExactly(text);
+            Assert.NotNull(_log);
+            _log.Position = 0;
+            var text = new byte[_log.Length];
+            _log.ReadExactly(text);
             return Encoding.UTF8.GetString(text);
         }
+
+        public void Dispose() => _log?.Dispose();
     }
 
     [Fact]
