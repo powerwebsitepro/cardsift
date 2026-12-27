@@ -210,23 +210,13 @@ internal sealed class Lane : IDisposable
             line = _newlines + 1;
         }
 
-        Evidence evidence = Explain(match, line is not null);
+        Evidence evidence = match.Evidence | (line is null ? Evidence.Binary : Evidence.None);
         return new Finding(match.Kind, match.Brand, match.MaskedPan, Encoding, offset, line)
         {
             Confidence = Rate(evidence),
             Evidence = evidence,
         };
     }
-
-    // Every rule that applies to a match. The masked number has one character per digit, so its length is the
-    // number of digits.
-    internal static Evidence Explain(SymbolMatch match, bool inText) =>
-        (match.IsTestNumber ? Evidence.TestNumber : Evidence.None)
-        | (inText ? Evidence.None : Evidence.Binary)
-        | (match.MaskedPan.Length is 12 or 13 or >= 17 ? Evidence.UnusualLength : Evidence.None)
-        | (match.AfterHyphenatedWord ? Evidence.HyphenatedWord : Evidence.None)
-        | (match.InNumberList ? Evidence.NumberList : Evidence.None)
-        | (match.AfterIdPrefix ? Evidence.IdPrefix : Evidence.None);
 
     // A test number is "test" whatever else applies; any other rule makes it "low".
     internal static Confidence Rate(Evidence evidence) =>

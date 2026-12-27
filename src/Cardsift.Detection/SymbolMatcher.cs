@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 namespace Cardsift.Detection;
 
 /// <summary>A match found by <see cref="SymbolMatcher"/>. Start and End are symbol indices (End exclusive).</summary>
-internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, bool IsTestNumber = false, bool AfterHyphenatedWord = false, bool InNumberList = false, bool AfterIdPrefix = false);
+internal readonly record struct SymbolMatch(int Start, int End, FindingKind Kind, CardBrand Brand, string MaskedPan, Evidence Evidence);
 
 /// <summary>
 /// Matches card numbers and track data in a span of "symbols": one byte per character, where ASCII
@@ -185,18 +185,24 @@ internal static class SymbolMatcher
 
         if (TryTrack2(s, p, p, out match) || (TryPan(s, p, out match) && (includeDecimals || !BeforeDecimalPoint(s, match.End))))
         {
-            match = match with
-            {
-                AfterHyphenatedWord = AfterHyphenatedWord(s, p),
-                InNumberList = InNumberList(s, match.Start, match.End),
-                AfterIdPrefix = AfterIdPrefix(s, p),
-            };
+            match = match with { Evidence = match.Evidence | ContextEvidence(s, match.Start, match.End) };
             return true;
         }
 
         match = default;
         return false;
     }
+
+    // Every rule about the text around a number. A new rule goes here, in Evidence and in its report name.
+    private static Evidence ContextEvidence(ReadOnlySpan<byte> s, int start, int end) =>
+        (AfterHyphenatedWord(s, start) ? Evidence.HyphenatedWord : Evidence.None)
+        | (InNumberList(s, start, end) ? Evidence.NumberList : Evidence.None)
+        | (AfterIdPrefix(s, start) ? Evidence.IdPrefix : Evidence.None);
+
+    // Rules about the number itself.
+    private static Evidence NumberEvidence(ReadOnlySpan<byte> digits) =>
+        (TestNumbers.Contains(digits) ? Evidence.TestNumber : Evidence.None)
+        | (digits.Length is 12 or 13 or >= 17 ? Evidence.UnusualLength : Evidence.None);
 
     /// <summary>
     /// Cheap filter: a card number starts with at least 12 digits in a row, or with a group of 4 digits
@@ -282,7 +288,7 @@ internal static class SymbolMatcher
                 return false;
             }
 
-            match = new SymbolMatch(start, j, FindingKind.Track1, brand, PanMasker.Mask(digits[..n]), TestNumbers.Contains(digits[..n]));
+            match = new SymbolMatch(start, j, FindingKind.Track1, brand, PanMasker.Mask(digits[..n]), NumberEvidence(digits[..n]));
             return true;
         }
         finally
@@ -334,7 +340,7 @@ internal static class SymbolMatcher
                 return false;
             }
 
-            match = new SymbolMatch(start, j, FindingKind.Track2, brand, PanMasker.Mask(digits[..n]), TestNumbers.Contains(digits[..n]));
+            match = new SymbolMatch(start, j, FindingKind.Track2, brand, PanMasker.Mask(digits[..n]), NumberEvidence(digits[..n]));
             return true;
         }
         finally
@@ -486,7 +492,7 @@ internal static class SymbolMatcher
     {
         if (PanValidator.TryValidate(digits, out CardBrand brand))
         {
-            match = new SymbolMatch(start, end, FindingKind.Pan, brand, PanMasker.Mask(digits), TestNumbers.Contains(digits));
+            match = new SymbolMatch(start, end, FindingKind.Pan, brand, PanMasker.Mask(digits), NumberEvidence(digits));
             return true;
         }
 

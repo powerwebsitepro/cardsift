@@ -213,6 +213,36 @@ public class ConfidenceTests
         Assert.Equal(expected == Evidence.None ? Confidence.High : Confidence.Low, f.Confidence);
     }
 
+    [Theory]
+    [InlineData("%B{0}^DOE/JOHN^2512101?", "4", 16, FindingKind.Track1, Evidence.None)]
+    [InlineData("%B{0}^DOE/JOHN^2512101?", "4", 19, FindingKind.Track1, Evidence.UnusualLength)]
+    [InlineData(";{0}=2512101?", "4", 16, FindingKind.Track2, Evidence.None)]
+    [InlineData(";{0}=2512101?", "4", 19, FindingKind.Track2, Evidence.UnusualLength)]
+    [InlineData("seed({0}=2512101)", "4", 13, FindingKind.Track2, Evidence.IdPrefix | Evidence.UnusualLength)]
+    [InlineData("order-;{0}=2512101?", "4", 16, FindingKind.Track2, Evidence.None)]   // the text before a start sentinel doesn't count
+    [InlineData("order-%B{0}^DOE/JOHN^2512101?", "4", 16, FindingKind.Track1, Evidence.None)]
+    [InlineData("order-{0} ok", "4", 19, FindingKind.Pan, Evidence.HyphenatedWord | Evidence.UnusualLength)]
+    public void Evidence_is_the_same_for_every_kind_encoding_and_chunk_split(string format, string prefix, int length, FindingKind kind, Evidence expected)
+    {
+        string text = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, Generated(prefix, length));
+        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        {
+            byte[] bytes = encoding.GetBytes(text);
+            for (int split = 0; split <= bytes.Length; split++)
+            {
+                using var session = new DetectionSession();
+                var findings = new List<Finding>();
+                session.Feed(bytes.AsSpan(0, split), findings);
+                session.Feed(bytes.AsSpan(split), findings);
+                session.Complete(findings);
+                Finding f = Assert.Single(findings);
+                Assert.Equal(kind, f.Kind);
+                Assert.Equal(expected, f.Evidence);
+                Assert.Equal(expected == Evidence.None ? Confidence.High : Confidence.Low, f.Confidence);
+            }
+        }
+    }
+
     [Fact]
     public void Evidence_for_a_list_of_groups()
     {
