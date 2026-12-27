@@ -201,7 +201,7 @@ internal sealed partial class FileScanner : IDisposable
             used = _buffer.Count; // a failed read may have written part of the buffer without saying how much
 
             // A ZIP or gzip file counts as opened only if something in it could be read, like a damaged one.
-            return Failed(ex, totals is { Expanded: > 0 } ? totals.ArchiveResult() : new FileScanResult(FileOutcome.Scanned, total));
+            return Failed(ex, totals is { Expanded.Used: > 0 } ? totals.ArchiveResult() : new FileScanResult(FileOutcome.Scanned, total));
         }
         finally
         {

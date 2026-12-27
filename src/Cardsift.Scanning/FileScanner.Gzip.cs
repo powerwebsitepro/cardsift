@@ -27,7 +27,7 @@ internal sealed partial class FileScanner
             case EntryOutcome.TooLarge:
                 context.OnEvent(FileEvent.NotScanned(null, NotScannedReason.ArchiveTooLarge));
                 break;
-            case EntryOutcome.Damaged when totals.Expanded == 0:
+            case EntryOutcome.Damaged when totals.Expanded.Used == 0:
                 return new FileScanResult(FileOutcome.NotScanned, 0, NotScannedReason.Damaged); // nothing could be read
             case EntryOutcome.Damaged:
                 context.OnEvent(FileEvent.NotScanned(null, NotScannedReason.Damaged)); // the start was scanned

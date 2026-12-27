@@ -142,12 +142,11 @@ internal sealed partial class FileScanner
                 return CopyOutcome.Copied;
             }
 
-            if (totals.Expanded + read > totals.Budget)
+            if (!totals.Expanded.TryTake(read))
             {
                 return CopyOutcome.TooLarge;
             }
 
-            totals.Expanded += read;
             if (room <= 0)
             {
                 copy.Pending = read;
