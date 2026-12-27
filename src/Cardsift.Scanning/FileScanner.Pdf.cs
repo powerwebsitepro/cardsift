@@ -257,40 +257,52 @@ internal sealed partial class FileScanner
         /// </summary>
         private string Part(string part) => pdfName is null ? part : $"{pdfName} > {part}";
 
+        /// <summary>The three passes; only the raw one for a PDF that can't be opened.</summary>
         private void ReadParts(ArraySegment<byte> file, PdfArenas arenas)
         {
-            PdfDocument doc;
-            List<PdfPage> pages;
-            HashSet<PdfStream> blanked; // read in the other two passes, so blanked out of the raw one
-            bool needsPassword = false;
+            if (Load(file, arenas[0]) is not { } pdf)
+            {
+                return; // read raw already
+            }
+
+            // Pass 1: the file raw, without what the other passes read.
+            ScanRaw(file, [.. pdf.Doc.Streams.Where(pdf.Blanked.Contains).Select(s => (s.Start, s.Length))]);
+            if (pdf.NeedsPassword)
+            {
+                // Read raw only, outside the fallback in Load: a problem while reporting doesn't rescan it.
+                context.OnEvent(FileEvent.NotScanned(pdfName, NotScannedReason.Encrypted));
+                Opened = false; // listed as encrypted instead
+                return;
+            }
+
+            HashSet<PdfStream> read = ScanPages(pdf, arenas);
+            ScanOtherStreams(pdf, read);
+        }
+
+        /// <summary>
+        /// Parses the PDF, decrypting it in place first if it opens without a password. One the parser can't make sense of
+        /// is read raw and listed here, and the result is <see langword="null"/>.
+        /// </summary>
+        private LoadedPdf? Load(ArraySegment<byte> file, LockedArena arena)
+        {
             try
             {
-                doc = PdfDocument.Load(file, context.Cancellation);
+                PdfDocument doc = PdfDocument.Load(file, context.Cancellation);
                 if (doc.Encrypted)
                 {
                     using PdfSecurity? security = PdfSecurity.Open(doc, file);
                     if (security is null)
                     {
-                        needsPassword = true;
+                        return new LoadedPdf(doc, file, [], [], NeedsPassword: true);
                     }
-                    else
-                    {
-                        // In place, in the locked copy; the read buffer holds AES output on the way and is cleared after.
-                        security.DecryptDocument(doc, file, scanner._buffer, context.Cancellation);
-                    }
+
+                    // In place, in the locked copy; the read buffer holds AES output on the way and is cleared after.
+                    security.DecryptDocument(doc, file, scanner._buffer, context.Cancellation);
                 }
 
-                if (needsPassword)
-                {
-                    pages = [];
-                    blanked = [];
-                }
-                else
-                {
-                    ReadObjectStreams(doc, file, arenas[0]);
-                    pages = doc.Pages();
-                    blanked = StreamsReadDecoded(doc, pages);
-                }
+                ReadObjectStreams(doc, file, arena);
+                List<PdfPage> pages = doc.Pages();
+                return new LoadedPdf(doc, file, pages, StreamsReadDecoded(doc, pages), NeedsPassword: false);
             }
             catch (Exception ex) when (ex is PdfTooLargeException || ParserFailed(ex))
             {
@@ -304,50 +316,26 @@ internal sealed partial class FileScanner
                 }
 
                 context.OnEvent(FileEvent.NotScanned(pdfName, NotScannedReason.Damaged));
-                return;
+                return null;
             }
+        }
 
-            // Pass 1: the file raw, without what the other passes read.
-            List<(int Start, int Length)> blanks = [.. doc.Streams.Where(blanked.Contains).Select(s => (s.Start, s.Length))];
-            ScanRaw(file, blanks);
-            if (needsPassword)
-            {
-                // Read raw only, outside the fallback above: a problem while reporting doesn't rescan it.
-                context.OnEvent(FileEvent.NotScanned(pdfName, NotScannedReason.Encrypted));
-                Opened = false; // listed as encrypted instead
-                return;
-            }
-
-            // Pass 2: the text of each page. A stream that couldn't be decoded into locked memory isn't added to `read`, so
-            // pass 3 reads it through the read buffer.
+        /// <summary>
+        /// Pass 2: the text of each page. Returns the streams it read. One that couldn't be decoded into locked memory isn't
+        /// among them, so pass 3 reads it through the read buffer.
+        /// </summary>
+        private HashSet<PdfStream> ScanPages(LoadedPdf pdf, PdfArenas arenas)
+        {
+            PdfDocument doc = pdf.Doc;
             var read = new HashSet<PdfStream>(ReferenceEqualityComparer.Instance);
-
             var fonts = new Dictionary<PdfDict, PdfFont>(ReferenceEqualityComparer.Instance);
-            var maps = new PdfCMaps(s => DecodeFontMap(doc, file, s));
+            var maps = new PdfCMaps(s => DecodeFontMap(doc, pdf.File, s));
             var sink = new PdfTextSink(scanner._buffer, n =>
             {
                 scanner._session.Feed(scanner._buffer.AsSpan(0, n), scanner._findings);
                 scanner.Emit(context, _entry);
                 context.Checkpoint();
             });
-
-            Memory<byte> DecodeForm(PdfStream form, int depth)
-            {
-                LockedArena arena = arenas[depth];
-                arena.Truncate(0);
-                PdfDecode outcome = DecodePdfStream(doc, file, form, arena);
-                if (outcome == PdfDecode.Repeat)
-                {
-                    return Memory<byte>.Empty;
-                }
-
-                if (outcome is PdfDecode.Ok or PdfDecode.Damaged)
-                {
-                    read.Add(form);
-                }
-
-                return ContentOutcome(outcome) ? arena.Data : Memory<byte>.Empty;
-            }
 
             PdfFont Font(PdfDict dict)
             {
@@ -360,10 +348,12 @@ internal sealed partial class FileScanner
                 return f;
             }
 
-            var extractor = new PdfTextExtractor(doc, Font, sink, DecodeForm, context.Checkpoint);
-            for (int i = 0; i < pages.Count; i++)
+            Memory<byte> Form(PdfStream form, int depth) => DecodeForm(pdf, form, arenas[depth], read);
+
+            var extractor = new PdfTextExtractor(doc, Font, sink, Form, context.Checkpoint);
+            for (int i = 0; i < pdf.Pages.Count; i++)
             {
-                PdfPage page = pages[i];
+                PdfPage page = pdf.Pages[i];
                 _entry = Part("page " + (i + 1).ToString(CultureInfo.InvariantCulture));
                 scanner._session.Reset();
                 scanner._findings.Clear();
@@ -371,40 +361,14 @@ internal sealed partial class FileScanner
                 extractor.Reset();
 
                 LockedArena content = arenas[0];
-                content.Truncate(0);
-                bool readable = true;
-                var parts = new List<PdfStream>();
-                foreach (PdfStream part in page.Contents)
-                {
-                    PdfDecode outcome = DecodePdfStream(doc, file, part, content);
-                    if (outcome == PdfDecode.Repeat)
-                    {
-                        continue; // read with another page; this page's other parts may be its own
-                    }
-
-                    // Parts of a page's content are one stream split anywhere (section 7.8.2); a line break between them
-                    // keeps the last token of one from running into the first of the next.
-                    readable &= ContentOutcome(outcome)
-                        && content.Reserve(1) == LockedArena.Growth.Ok;
-                    if (!readable)
-                    {
-                        break;
-                    }
-
-                    content.Free.AsSpan()[0] = (byte)'\n';
-                    content.Commit(1);
-                    parts.Add(part);
-                }
-
-                readable &= parts.Count > 0 || page.Contents.Count == 0; // not when all of it was read with other pages
+                bool readable = DecodePageContent(pdf, page, content, read);
                 if (readable)
                 {
-                    read.UnionWith(parts);
                     extractor.Run(content.Data.Span, page.Resources, PdfMatrix.Identity);
                 }
 
                 content.Truncate(0);
-                bool annotations = ReadAnnotations(doc, page, extractor, sink, DecodeForm);
+                bool annotations = ReadAnnotations(doc, page, extractor, sink, Form);
                 sink.Flush();
                 scanner._session.Complete(scanner._findings);
                 scanner.Emit(context, _entry);
@@ -417,12 +381,78 @@ internal sealed partial class FileScanner
             }
 
             _entry = null;
+            return read;
+        }
 
-            // Pass 3: the other streams left out of the raw pass, read like ZIP entries.
+        /// <summary>
+        /// Decodes the parts of a page's content into <paramref name="content"/>, and adds them to <paramref name="read"/>.
+        /// Returns false, adding none, when one of them can't be read, or when all of them were read with other pages.
+        /// </summary>
+        private bool DecodePageContent(LoadedPdf pdf, PdfPage page, LockedArena content, HashSet<PdfStream> read)
+        {
+            content.Truncate(0);
+            var parts = new List<PdfStream>();
+            foreach (PdfStream part in page.Contents)
+            {
+                PdfDecode outcome = DecodePdfStream(pdf.Doc, pdf.File, part, content);
+                if (outcome == PdfDecode.Repeat)
+                {
+                    continue; // read with another page; this page's other parts may be its own
+                }
+
+                // Parts of a page's content are one stream split anywhere (section 7.8.2); a line break between them
+                // keeps the last token of one from running into the first of the next.
+                if (!ContentOutcome(outcome) || content.Reserve(1) != LockedArena.Growth.Ok)
+                {
+                    return false;
+                }
+
+                content.Free.AsSpan()[0] = (byte)'\n';
+                content.Commit(1);
+                parts.Add(part);
+            }
+
+            if (parts.Count == 0 && page.Contents.Count > 0)
+            {
+                return false; // all of it was read with other pages
+            }
+
+            read.UnionWith(parts);
+            return true;
+        }
+
+        /// <summary>
+        /// Decodes a form, or an annotation's appearance, into <paramref name="arena"/>, and adds it to
+        /// <paramref name="read"/>. Returns what can be read of it: nothing if it can't be decoded.
+        /// </summary>
+        private Memory<byte> DecodeForm(LoadedPdf pdf, PdfStream form, LockedArena arena, HashSet<PdfStream> read)
+        {
+            arena.Truncate(0);
+            PdfDecode outcome = DecodePdfStream(pdf.Doc, pdf.File, form, arena);
+            if (outcome == PdfDecode.Repeat)
+            {
+                return Memory<byte>.Empty;
+            }
+
+            if (outcome is PdfDecode.Ok or PdfDecode.Damaged)
+            {
+                read.Add(form);
+            }
+
+            return ContentOutcome(outcome) ? arena.Data : Memory<byte>.Empty;
+        }
+
+        /// <summary>
+        /// Pass 3: the streams left out of the raw pass that aren't in <paramref name="read"/>, read like ZIP entries.
+        /// </summary>
+        private void ScanOtherStreams(LoadedPdf pdf, HashSet<PdfStream> read)
+        {
+            PdfDocument doc = pdf.Doc;
+            ArraySegment<byte> file = pdf.File;
             foreach (PdfStream s in doc.Streams)
             {
                 PdfFilter filter = doc.FilterOf(s.Dict);
-                if (read.Contains(s) || !blanked.Contains(s) || filter == PdfFilter.Other || NotText(doc, s.Dict))
+                if (read.Contains(s) || !pdf.Blanked.Contains(s) || filter == PdfFilter.Other || NotText(doc, s.Dict))
                 {
                     continue;
                 }
@@ -929,6 +959,15 @@ internal sealed partial class FileScanner
         /// <summary>Whether <paramref name="data"/> starts with a zlib header (RFC 1950): Deflate, and a valid check value.</summary>
         private static bool HasZlibHeader(ReadOnlySpan<byte> data) =>
             data.Length >= 2 && (data[0] & 0x0F) == 8 && data[0] >> 4 <= 7 && ((data[0] << 8) | data[1]) % 31 == 0;
+
+        /// <summary>A PDF that was parsed, and decrypted if needed.</summary>
+        /// <param name="Doc">Its objects.</param>
+        /// <param name="File">The locked copy they point into.</param>
+        /// <param name="Pages">Its pages; none when it needs a password.</param>
+        /// <param name="Blanked">The streams read in the second and third passes, so blanked out of the raw one.</param>
+        /// <param name="NeedsPassword">Whether it can only be read raw.</param>
+        private sealed record LoadedPdf(PdfDocument Doc, ArraySegment<byte> File, List<PdfPage> Pages,
+            HashSet<PdfStream> Blanked, bool NeedsPassword);
 
         /// <summary>One locked buffer for decoded content at each form depth, all cleared and freed together.</summary>
         private sealed class PdfArenas : IDisposable

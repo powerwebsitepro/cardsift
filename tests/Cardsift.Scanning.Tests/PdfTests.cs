@@ -473,6 +473,40 @@ public class PdfTests
     }
 
     [Fact]
+    public void Page_with_a_part_in_another_compression_is_read_in_the_third_pass_only()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int good = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"));
+        int other = b.AddStream("", Latin1("BT ET"), filter: "/RunLengthDecode");
+        int tree = b.Reserve();
+        int page = b.Add($"<</Type /Page /Parent {tree} 0 R /Contents [{good} 0 R {other} 0 R]>>");
+        b.Set(tree, $"<</Type /Pages /Resources {F1} /Count 1 /Kids [{page} 0 R]>>");
+        List<FileEvent> events = Events(b.Build(b.Add($"<</Type /Catalog /Pages {tree} 0 R>>")), out FileScanResult result);
+
+        Assert.Equal($"object {good}", Assert.Single(events, e => e.Finding is not null).Entry); // found once, not as page text
+        FileEvent skipped = Assert.Single(events, e => e.Finding is null);
+        Assert.Equal(NotScannedReason.UnsupportedCompression, skipped.Reason);
+        Assert.Equal("page 1", skipped.Entry);
+        Assert.Equal(0, result.PdfPages);
+    }
+
+    [Fact]
+    public void Page_whose_content_was_all_left_out_as_repeated_isnt_counted()
+    {
+        // 20 pages share their only content stream, and the limit on repeats has room for about five of them.
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int shared = b.AddStream("", Padded(Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET\n"), 100_000));
+        byte[] pdf = b.Build(b.Pages(F1, [.. Enumerable.Repeat(shared, 20)]));
+        List<FileEvent> events = Events(pdf, out FileScanResult result, () => new FileScanner { ExpansionLimit = 550_000 / pdf.Length });
+
+        Assert.Single(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
+        Assert.InRange(result.PdfPages, 2, 10);
+        Assert.Equal(result.PdfPages, events.Count(e => e.Finding is not null)); // one finding for each page counted
+    }
+
+    [Fact]
     public void Pdf_that_expands_too_much_stops_as_too_large()
     {
         byte[] pdf = OnePage("BT ET " + new string(' ', 200_000));
