@@ -131,7 +131,7 @@ public class FontFormatsTests
         using var scanner = new FileScanner();
         int findings = 0;
         FileScanResult result = scanner.Scan(path, _ => findings++, CancellationToken.None);
-        Assert.True(result.IsFont);
+        Assert.Equal(MediaKind.Font, result.Media);
         Assert.Equal(0, findings);
         Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0);
     }
