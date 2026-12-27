@@ -1,7 +1,7 @@
 using System.Text;
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>
 /// Rebuilding page text from content streams, see PdfText.cs. /F1 is Courier, 600 units wide throughout, so at 10 pt

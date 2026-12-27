@@ -12,6 +12,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\Cardsift.Pdf.Tests\PdfBuilder.cs" Link="PdfBuilder.cs" />
+    <Compile Include="..\Cardsift.Pdf.Tests\PdfEncryption.cs" Link="PdfEncryption.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Cardsift.Pdf\Cardsift.Pdf.csproj" />
     <ProjectReference Include="..\..\src\Cardsift.Scanning\Cardsift.Scanning.csproj" />
   </ItemGroup>
 </Project>

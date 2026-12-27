@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using Cardsift.Pdf;
 
 namespace Cardsift.Scanning;
 

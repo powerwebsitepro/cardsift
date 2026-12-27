@@ -32,7 +32,7 @@ Other checks you can run:
 
 | What | Command |
 |---|---|
-| Fuzz self-test | `dotnet run -c Release --project tests/Cardsift.Detection.Fuzz -- --self-test 100000` |
+| Fuzz self-test | `dotnet run -c Release --project tests/Cardsift.Detection.Fuzz -- --self-test 100000`, and the same with `tests/Cardsift.Pdf.Fuzz` |
 | Mutation testing | `dotnet tool restore`, then in `tests/Cardsift.Detection.Tests`: `dotnet stryker --config-file ../../stryker-config.json` |
 | Benchmarks | `dotnet run -c Release --project benchmarks/Cardsift.Benchmarks -- --filter '*'` |
 

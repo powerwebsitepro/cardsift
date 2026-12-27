@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>A PDF object (ISO 32000-1, section 7.3). Strings keep no data, only where they are.</summary>
 internal abstract class PdfValue

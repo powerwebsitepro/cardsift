@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>
 /// What cardsift needs of a PDF font to rebuild text: how the bytes of a string split into character codes, the text

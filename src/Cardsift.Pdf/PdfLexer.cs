@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 internal enum PdfTokenKind
 {

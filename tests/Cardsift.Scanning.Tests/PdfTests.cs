@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Json;
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using Cardsift.Pdf;
+using Cardsift.Pdf.Tests;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
 namespace Cardsift.Scanning.Tests;
 

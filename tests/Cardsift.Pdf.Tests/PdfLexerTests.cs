@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>Splitting PDF bytes into tokens, and undoing string and name escapes, see PdfLexer.cs.</summary>
 public class PdfLexerTests

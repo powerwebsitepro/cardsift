@@ -15,7 +15,8 @@ this file repeats only the rules that matter most and adds a few for agents.
 
 ## Building and testing
 
-- The full solution builds on Windows 10 or 11 only; `Cardsift.Detection` and its tests also build on Linux.
+- The full solution builds on Windows 10 or 11 only; `Cardsift.Detection`, `Cardsift.Pdf` and
+  their tests also build on Linux.
   Use the .NET SDK version in [global.json](global.json).
 - Run `dotnet build` and `dotnet test` before you open a pull request. Warnings are errors: fix them, don't
   suppress them.

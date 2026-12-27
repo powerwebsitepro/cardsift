@@ -1,7 +1,7 @@
 using System.Text;
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>Reading the objects of a PDF file, see PdfDocument.cs.</summary>
 public class PdfDocumentTests

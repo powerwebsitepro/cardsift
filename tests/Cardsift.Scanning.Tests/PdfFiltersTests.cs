@@ -1,5 +1,6 @@
 using System.Text;
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using Cardsift.Pdf.Tests;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
 namespace Cardsift.Scanning.Tests;
 
