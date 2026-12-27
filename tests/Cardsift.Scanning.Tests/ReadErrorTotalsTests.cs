@@ -188,13 +188,13 @@ public class ReadErrorTotalsTests
             {
                 if (e.Entry == "page 2")
                 {
-                    throw new InvalidOperationException("boom"); // stands in for a bug while the page is read
+                    throw new NotSupportedException("boom"); // stands in for a failure that isn't the PDF parser's
                 }
             },
             CancellationToken.None);
 
         Assert.Equal(FileOutcome.Error, result.Outcome);
-        Assert.IsType<InvalidOperationException>(result.Error);
+        Assert.IsType<NotSupportedException>(result.Error);
         Assert.True(result.IsPdf);
         Assert.Equal(1, result.PdfPages);
         Assert.True(result.Bytes >= pdf.Length);

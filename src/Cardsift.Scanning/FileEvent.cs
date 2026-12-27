@@ -17,7 +17,9 @@ namespace Cardsift.Scanning;
 /// For <see cref="NotScannedReason.UnsupportedCompression"/>, listed once per ZIP: how many of its entries weren't
 /// scanned for that reason, <paramref name="Entry"/> being the first. 0 otherwise.
 /// </param>
-internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default, int Entries = 0)
+/// <param name="Error">What the PDF reader threw, for the log; <see langword="null"/> when nothing in cardsift failed.</param>
+internal readonly record struct FileEvent(Finding? Finding, string? Entry = null, NotScannedReason Reason = default, int Entries = 0,
+    Exception? Error = null)
 {
     public static FileEvent NotScanned(string? entry, NotScannedReason reason, int entries = 0) => new(null, entry, reason, entries);
 }

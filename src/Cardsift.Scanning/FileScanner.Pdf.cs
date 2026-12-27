@@ -237,6 +237,11 @@ internal sealed partial class FileScanner
             {
                 fits = false;
             }
+            catch (Exception ex) when (ParserFailed(ex))
+            {
+                // Stops this PDF only: what was read of it counts, and the rest of the archive it's in is still read.
+                context.OnEvent(FileEvent.NotScanned(pdfName, NotScannedReason.Damaged) with { Error = ex });
+            }
 
             ListProblems();
             if (_repeatsCut && fits)
@@ -315,7 +320,7 @@ internal sealed partial class FileScanner
                     throw;
                 }
 
-                context.OnEvent(FileEvent.NotScanned(pdfName, NotScannedReason.Damaged));
+                context.OnEvent(FileEvent.NotScanned(pdfName, NotScannedReason.Damaged) with { Error = ex });
                 return null;
             }
         }

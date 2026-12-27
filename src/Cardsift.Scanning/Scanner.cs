@@ -85,7 +85,8 @@ public static class Scanner
             ? BackupRights.TryEnable()
             : null;
         var details = new FileDetailsReader();
-        Func<FileScanner> createScanner = () => options.OpenFileOverride is { } open ? new FileScanner(open)
+        Func<FileScanner> createScanner = () => options.CreateScannerOverride is { } create ? create()
+            : options.OpenFileOverride is { } open ? new FileScanner(open)
             : backupRights is not null ? new FileScanner(BackupRights.Open)
             : new FileScanner();
         int threads = Math.Clamp(options.ScanThreads ?? (options.BackgroundMode ? ScanOptions.BackgroundThreads : ScanOptions.FastThreads), 1, ScanOptions.MaxThreads);
@@ -198,7 +199,7 @@ public static class Scanner
             }
 
             progress?.CurrentFile(Redactor.Redact(job.Path), CurrentProgress());
-            var findings = new FileFindings(job.Path, details, report, result);
+            var findings = new FileFindings(job.Path, details, report, log, result);
             FileScanResult outcome = FileScanWorkers.Collect(job, findings.Add, cancellation);
             RecordOutcome(job.Path, outcome, findings, report, log, result, runMode);
             bytesDone += entry.Item.Length;
@@ -208,7 +209,7 @@ public static class Scanner
     /// <summary>
     /// Writes a file's findings, and ZIP entries that weren't scanned, to the report as they come and counts them.
     /// </summary>
-    private sealed class FileFindings(string path, FileDetailsReader detailsReader, ReportWriter report, ScanResult result)
+    private sealed class FileFindings(string path, FileDetailsReader detailsReader, ReportWriter report, ScanLog log, ScanResult result)
     {
         private FileDetails? _details; // read once, only for files with findings
 
@@ -226,6 +227,12 @@ public static class Scanner
                 // A ZIP entry (or, with no entry, the rest of a ZIP or gzip file) that wasn't scanned. Like containers on
                 // disk, archives inside a ZIP or gzip file are a known gap, counted separately.
                 report.WriteNotScanned(path, e.Reason, e.Entry, e.Entries);
+                if (e.Error is { } error)
+                {
+                    string pdf = e.Entry is null ? path : $"{path} > {e.Entry}";
+                    log.Write($"PDF reader failed on {pdf}: {error}");
+                }
+
                 if (e.Reason == NotScannedReason.Container)
                 {
                     result.Containers++;
