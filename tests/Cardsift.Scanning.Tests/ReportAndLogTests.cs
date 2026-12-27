@@ -242,6 +242,54 @@ public class ReportAndLogTests
     }
 
     [Fact]
+    public void Interrupted_scan_writes_its_summary_when_the_log_cant_be_written()
+    {
+        // Stands in for a full disk: a lock past the end of the log makes every later write to it fail.
+        using var t = new TempFolder();
+        t.Write("a.txt", "x");
+        using var cts = new CancellationTokenSource();
+        FileStream? logLock = null;
+        try
+        {
+            ScanResult r = Scanner.Run(new ScanOptions
+            {
+                Targets = [t.Data],
+                BackgroundMode = false,
+                OutputRoot = t.Output,
+                RunModeOverride = RunMode.StandardUser,
+                BackupRightsOverride = false,
+                OpenFileOverride = path =>
+                {
+                    string log = Assert.Single(Directory.GetFiles(Path.Join(t.Output, "logs")));
+                    logLock = new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    logLock.Lock(logLock.Length, 1 << 20);
+                    cts.Cancel();
+                    return File.OpenRead(path);
+                },
+            }, null, cts.Token);
+
+            Assert.NotNull(logLock);
+            Assert.Equal(ExitCodes.Error, r.ExitCode); // the log is incomplete, as when the disk is full
+            JsonElement summary = Records(r)[^1];
+            Assert.Equal("summary", summary.GetProperty("type").GetString());
+            Assert.Equal("interrupted", summary.GetProperty("status").GetString());
+            Assert.DoesNotContain("Scan interrupted by the user.", ReadShared(logLock), StringComparison.Ordinal);
+        }
+        finally
+        {
+            logLock?.Dispose();
+        }
+
+        static string ReadShared(FileStream log)
+        {
+            log.Position = 0;
+            var text = new byte[log.Length];
+            log.ReadExactly(text);
+            return Encoding.UTF8.GetString(text);
+        }
+    }
+
+    [Fact]
     public void Progress_gets_each_redacted_path_and_the_bytes_done()
     {
         using var t = new TempFolder();
