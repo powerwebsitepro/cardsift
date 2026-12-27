@@ -331,6 +331,24 @@ public class PdfInArchiveTests
     }
 
     [Fact]
+    public void Page_that_needs_a_zlib_dictionary_doesnt_stop_the_zip()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int bad = b.AddStream("", FlateWithDictionary(Latin1("BT /F1 12 Tf (text) Tj ET")), "/Fl");
+        int good = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"));
+        List<FileEvent> events = Events(Zip(("doc.pdf", b.Build(b.Pages(F1, bad, good)), true),
+            ("after.txt", Latin1($"card {TestCards.GeneratedMastercard}\n"), true)), out FileScanResult result);
+
+        Assert.Equal(["doc.pdf > page 2", "after.txt"], Findings(events).Select(e => e.Entry));
+        FileEvent listed = Assert.Single(Skipped(events));
+        Assert.Equal(NotScannedReason.Damaged, listed.Reason);
+        Assert.Equal("doc.pdf > page 1", listed.Entry);
+        Assert.Equal(2, result.ArchiveEntries);
+        Assert.Equal(1, result.PdfsInside);
+    }
+
+    [Fact]
     public void Damaged_entry_data_in_a_pdf_is_listed_and_the_part_before_it_read()
     {
         // A gzip file whose Deflate data turns invalid after the first 1 MB of the PDF, in a ZIP: the PDF is copied up

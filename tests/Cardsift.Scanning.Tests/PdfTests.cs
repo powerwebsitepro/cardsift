@@ -904,6 +904,62 @@ public class PdfTests
         Assert.DoesNotContain("page 1", PageFindings(pdf));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Page_content_that_needs_a_zlib_dictionary_is_damaged_and_the_next_page_read(bool ascii85)
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        byte[] flate = FlateWithDictionary(Latin1("BT /F1 12 Tf (text) Tj ET"));
+        int bad = ascii85 ? b.AddStream("", Ascii85(flate), "[/A85 /Fl]") : b.AddStream("", flate, "/Fl");
+        int good = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"));
+        (ScanResult r, List<JsonElement> findings) = ScanOne(b.Build(b.Pages(F1, bad, good)), out List<JsonElement> records);
+
+        Assert.Equal("page 2", Entry(Assert.Single(findings)));
+        JsonElement ns = Assert.Single(Of(records, "not_scanned"));
+        Assert.Equal("damaged", ns.GetProperty("reason").GetString());
+        Assert.Equal("page 1", Entry(ns));
+        Assert.Equal(1, ns.GetProperty("entries").GetInt32());
+        Assert.Equal(0, r.ScanErrors);
+        Assert.Equal(1, r.PdfsOpened);
+    }
+
+    [Fact]
+    public void Font_map_that_needs_a_zlib_dictionary_is_left_out_and_the_next_page_read()
+    {
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int map = 0;
+        int font = b.ChromeStyleFont("0123456789", m => map = b.AddStream("", FlateWithDictionary(m), "/Fl"));
+        int first = b.AddStream("", ChromeStyleContent(TestCards.GeneratedVisa));
+        int second = b.AddStream("", Latin1($"BT /F1 12 Tf ({TestCards.GeneratedVisa}) Tj ET"));
+        List<FileEvent> events = Events(b.Build(b.Pages($"<</Font <</F1 1 0 R /F4 {font} 0 R>>>>", first, second)), out FileScanResult result);
+
+        Assert.Equal("page 2", Assert.Single(events, e => e.Finding is not null).Entry);
+        FileEvent listed = Assert.Single(events, e => e.Finding is null); // by the third pass, which reads the map too
+        Assert.Equal(NotScannedReason.Damaged, listed.Reason);
+        Assert.Equal($"object {map}", listed.Entry);
+        Assert.Equal(2, result.PdfPages);
+    }
+
+    [Fact]
+    public void Attached_file_that_needs_a_zlib_dictionary_is_damaged_and_the_next_one_read()
+    {
+        int bad = 0;
+        int good = 0;
+        List<FileEvent> events = Events(OnePage("BT ET", more: b =>
+        {
+            bad = b.AddStream("/Type /EmbeddedFile", FlateWithDictionary(Latin1("text")), "/Fl");
+            good = b.AddStream("/Type /EmbeddedFile", Latin1($"card {TestCards.GeneratedVisa}"));
+        }));
+
+        Assert.Equal($"object {good}", Assert.Single(events, e => e.Finding is not null).Entry);
+        FileEvent listed = Assert.Single(events, e => e.Finding is null);
+        Assert.Equal(NotScannedReason.Damaged, listed.Reason);
+        Assert.Equal($"object {bad}", listed.Entry);
+    }
+
     /// <summary>The map with comment lines in front, to make it <paramref name="size"/> bytes.</summary>
     private static byte[] Padded(byte[] map, int size)
     {

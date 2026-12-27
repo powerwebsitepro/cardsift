@@ -26,6 +26,18 @@ internal sealed class PdfBuilder
     }
 
     /// <summary>
+    /// Flate data whose zlib header is valid but asks for a preset dictionary (FDICT), which PDF has no way to give.
+    /// .NET's <see cref="ZLibStream"/> throws an <see cref="IOException"/> of its own for it.
+    /// </summary>
+    public static byte[] FlateWithDictionary(byte[] data)
+    {
+        byte[] flate = Flate(data);
+        flate[0] = 0x78;
+        flate[1] = 0x20;
+        return flate;
+    }
+
+    /// <summary>
     /// LZW as PDF uses it. <paramref name="early"/> is <c>/EarlyChange</c>. A full table is cleared, or with
     /// <paramref name="clearWhenFull"/> false used as it is for the rest of the data.
     /// </summary>

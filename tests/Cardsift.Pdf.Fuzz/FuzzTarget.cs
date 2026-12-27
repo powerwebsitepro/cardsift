@@ -165,7 +165,7 @@ internal static class FuzzTarget
                 return [];
             }
 
-            var decoded = new MemoryStream();
+            using var decoded = new MemoryStream();
             using (Stream source = Open(doc, s, filter, zlib))
             {
                 // .NET throws away what a read produced before it ran into damage, so what's left of damaged Flate data

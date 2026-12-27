@@ -746,11 +746,11 @@ internal sealed partial class FileScanner
                 default:
                 {
                     int start = arena.Length;
-                    PdfDecode outcome = Decode(OpenPdfStream(doc, file, s, filter, zlib: true), arena, repeat);
+                    PdfDecode outcome = Decode(OpenPdfStream(doc, file, s, filter), arena, repeat);
                     if (outcome == PdfDecode.Damaged && arena.Length == start && filter is PdfFilter.Flate or PdfFilter.Ascii85Flate)
                     {
-                        // Some programs leave out the zlib header.
-                        outcome = Decode(OpenPdfStream(doc, file, s, filter, zlib: false), arena, repeat);
+                        // Some programs leave out the zlib header, and the data can look like it has one.
+                        outcome = Decode(OpenPdfStream(doc, file, s, filter, raw: true), arena, repeat);
                     }
 
                     if (outcome == PdfDecode.Repeat)
@@ -915,11 +915,11 @@ internal sealed partial class FileScanner
         }
 
         /// <summary>
-        /// A stream that decodes <paramref name="s"/>. Flate data is taken to have a zlib header or not as
-        /// <paramref name="zlib"/> says, or else as its first bytes do: some programs leave the header out. The decoders
-        /// share one piece of work memory, so only one stream may be open at a time.
+        /// A stream that decodes <paramref name="s"/>. Whether Flate data has a zlib header is decided from its first bytes,
+        /// because some programs leave it out; with <paramref name="raw"/> it's taken to have none. The decoders share one
+        /// piece of work memory, so only one stream may be open at a time.
         /// </summary>
-        private Stream OpenPdfStream(PdfDocument doc, ArraySegment<byte> file, PdfStream s, PdfFilter filter, bool? zlib = null)
+        private Stream OpenPdfStream(PdfDocument doc, ArraySegment<byte> file, PdfStream s, PdfFilter filter, bool raw = false)
         {
             ArraySegment<byte> encoded = file.Slice(s.Start, s.Length);
             bool ascii85 = filter is PdfFilter.Ascii85 or PdfFilter.Ascii85Flate or PdfFilter.Ascii85Lzw;
@@ -930,14 +930,15 @@ internal sealed partial class FileScanner
             switch (filter)
             {
                 case PdfFilter.Flate or PdfFilter.Ascii85Flate:
-                    if (zlib is null)
+                    bool zlib = false;
+                    if (!raw)
                     {
                         using Stream start = Input();
                         Span<byte> header = stackalloc byte[2];
                         zlib = StartsWithZlibHeader(start, header);
                     }
 
-                    return zlib.Value
+                    return zlib
                         ? new ZLibStream(Input(), CompressionMode.Decompress)
                         : new DeflateStream(Input(), CompressionMode.Decompress);
                 case PdfFilter.Lzw or PdfFilter.Ascii85Lzw:
@@ -959,9 +960,18 @@ internal sealed partial class FileScanner
             }
         }
 
-        /// <summary>Whether <paramref name="data"/> starts with a zlib header (RFC 1950): Deflate, and a valid check value.</summary>
+        /// <summary>
+        /// Whether <paramref name="data"/> starts with a zlib header (RFC 1950) that .NET can read: Deflate, a valid check
+        /// value, and no preset dictionary (FDICT, 0x20).
+        /// </summary>
+        /// <remarks>
+        /// PDF has no way to give a dictionary, so data that asks for one is damaged. <see cref="ZLibStream"/> throws an
+        /// internal kind of <see cref="IOException"/> for it, which would pass for a disk error and stop the whole file.
+        /// Read without a header instead, it gives the usual <see cref="InvalidDataException"/>.
+        /// </remarks>
         private static bool HasZlibHeader(ReadOnlySpan<byte> data) =>
-            data.Length >= 2 && (data[0] & 0x0F) == 8 && data[0] >> 4 <= 7 && ((data[0] << 8) | data[1]) % 31 == 0;
+            data.Length >= 2 && (data[0] & 0x0F) == 8 && data[0] >> 4 <= 7 && ((data[0] << 8) | data[1]) % 31 == 0
+            && (data[1] & 0x20) == 0;
 
         /// <summary>A PDF that was parsed, and decrypted if needed.</summary>
         /// <param name="Doc">Its objects.</param>
