@@ -706,6 +706,16 @@ public class PdfTests
         Assert.Contains(events, e => e.Reason == NotScannedReason.ArchiveTooLarge);
     }
 
+    [Fact]
+    public void Font_maps_alone_can_reach_the_expansion_limit()
+    {
+        // The same maps, with room for about half of them: reading stops at the fonts, before the third pass.
+        byte[] pdf = FiftyFonts((b, _) => b.AddStream("", Latin1(new string(' ', 100_000))));
+        List<FileEvent> events = Events(pdf, out FileScanResult result, () => new FileScanner { ExpansionLimit = 2_500_000 / pdf.Length });
+        Assert.Equal(NotScannedReason.ArchiveTooLarge, Assert.Single(events).Reason);
+        Assert.InRange(result.Bytes, pdf.Length, pdf.Length + 10_000); // the page's own content; maps don't count as scanned
+    }
+
     /// <summary>All of <paramref name="data"/> compressed, then a Deflate block of a type that doesn't exist.</summary>
     private static byte[] FlateDamagedAtTheEnd(byte[] data)
     {

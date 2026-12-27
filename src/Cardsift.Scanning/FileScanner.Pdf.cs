@@ -52,7 +52,7 @@ internal sealed partial class FileScanner
     /// past it they're left out and everything else is still read. Font maps are never among them: each is decoded once
     /// and kept while its PDF is read (see <see cref="PdfCMaps"/>). Exposed for tests.
     /// </summary>
-    internal long PdfRepeated => _lastTotals?.PdfRepeated ?? 0;
+    internal long PdfRepeated => _lastTotals?.PdfRepeated.Used ?? 0;
 
     /// <summary>Test hook: a smaller size limit for PDFs whose pages are read.</summary>
     internal int PdfLimit { get; init; } = MaxPdf;
@@ -789,13 +789,12 @@ internal sealed partial class FileScanner
                         return PdfDecode.Ok;
                     }
 
-                    if (repeat ? !CountRepeat(n) : totals.Expanded + n > totals.Budget)
+                    if (repeat ? !CountRepeat(n) : !totals.Expanded.TryTake(n))
                     {
                         free.AsSpan(0, n).Clear();
                         return repeat ? PdfDecode.Repeat : throw new PdfTooLargeException();
                     }
 
-                    totals.Expanded += repeat ? 0 : n;
                     arena.Commit(n);
                 }
             }
@@ -888,26 +887,24 @@ internal sealed partial class FileScanner
         /// </summary>
         private bool CountRepeat(long n)
         {
-            if (totals.PdfRepeated + n > totals.Budget || totals.RepeatsSpent)
+            if (totals.RepeatsSpent || !totals.PdfRepeated.TryTake(n))
             {
                 totals.RepeatsSpent = true;
                 _repeatsCut = true;
                 return false;
             }
 
-            totals.PdfRepeated += n;
             return true;
         }
 
         /// <summary>Counts decoded font maps toward the expansion limit, but not as bytes scanned; past it, reading the PDF stops.</summary>
         private void CountExpanded(long n)
         {
-            if (totals.Expanded + n > totals.Budget)
+            if (!totals.Expanded.TryTake(n))
             {
                 throw new PdfTooLargeException();
             }
 
-            totals.Expanded += n;
             totals.PdfCopied += n;
         }
 

@@ -53,7 +53,7 @@ internal sealed partial class FileScanner
 
     /// <summary>Starts the counts for a ZIP, gzip or PDF file on disk.</summary>
     private ArchiveTotals StartArchive(long size) =>
-        _lastTotals = new ArchiveTotals(size > long.MaxValue / ExpansionLimit ? long.MaxValue : size * ExpansionLimit);
+        _lastTotals = new ArchiveTotals(size, ExpansionLimit);
 
     private FileScanResult ReadZip(Stream stream, ScanContext context, ArchiveTotals totals, ref int used)
     {
@@ -297,12 +297,11 @@ internal sealed partial class FileScanner
                     return new EntryBlock(length, EntryOutcome.Read, null);
                 }
 
-                if (totals.Expanded + n > totals.Budget)
+                if (!totals.Expanded.TryTake(n))
                 {
                     return new EntryBlock(length, EntryOutcome.TooLarge, null);
                 }
 
-                totals.Expanded += n;
                 length += n;
             }
 
