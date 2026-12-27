@@ -59,12 +59,7 @@ public static class Scanner
         ArgumentNullException.ThrowIfNull(options);
         bool heapLeftOut = CrashDumps.LeaveOutHeap();
         DateTimeOffset started = DateTimeOffset.Now;
-        RunMode runMode = options.RunModeOverride ?? NativeMethods.CurrentRunMode();
-
-        string outputRoot = PathRules.Normalize(options.OutputRoot);
-        string[] targets = [.. options.Targets.Select(PathRules.Normalize)];
-        string[] own = options.ProgramFile is { } program ? [outputRoot, PathRules.Normalize(program)] : [outputRoot];
-        string[] exclusions = [.. options.Exclusions.Select(PathRules.Normalize).Concat(own).Distinct(StringComparer.OrdinalIgnoreCase)];
+        (RunMode runMode, string outputRoot, string[] targets, string[] exclusions, int threads) = ScanSettings.From(options);
 
         FileStream reportStream;
         FileStream logStream;
@@ -89,7 +84,6 @@ public static class Scanner
             : options.OpenFileOverride is { } open ? new FileScanner(open)
             : backupRights is not null ? new FileScanner(BackupRights.Open)
             : new FileScanner();
-        int threads = Math.Clamp(options.ScanThreads ?? (options.BackgroundMode ? ScanOptions.BackgroundThreads : ScanOptions.FastThreads), 1, ScanOptions.MaxThreads);
         using var workers = new FileScanWorkers(threads, createScanner, options.Pause, cancellation);
 
         // Only needed for the console's "time left"; counting lists folders but never reads files.
@@ -144,7 +138,7 @@ public static class Scanner
         catch (OperationCanceledException)
         {
             result.Status = ScanStatus.Interrupted;
-            log.Write("Scan interrupted by the user.");
+            TryLog(log, "Scan interrupted by the user.");
         }
 #pragma warning disable CA1031 // a crash must still try to leave a summary
         catch (Exception ex)

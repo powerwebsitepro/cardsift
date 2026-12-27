@@ -26,5 +26,19 @@ internal sealed class ScanLog : IDisposable
         _writer.WriteLine($"{stamp} {Redactor.Redact(message)}");
     }
 
-    public void Dispose() => _writer.Dispose();
+    /// <summary>
+    /// Closes the log. After a failed write, closing tries to write the same text again; that failure is ignored,
+    /// so that a log that can't be written (such as on a full disk) doesn't hide the scan's result.
+    /// </summary>
+    public void Dispose()
+    {
+        try
+        {
+            _writer.Dispose(); // closes the file even when it throws
+        }
+        catch (IOException)
+        {
+            // best effort
+        }
+    }
 }

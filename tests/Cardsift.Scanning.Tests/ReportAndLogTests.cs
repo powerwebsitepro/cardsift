@@ -242,6 +242,60 @@ public class ReportAndLogTests
     }
 
     [Fact]
+    public void Interrupted_scan_writes_its_summary_when_the_log_cant_be_written()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "x");
+        using var cts = new CancellationTokenSource();
+        using var logLock = new LogLock();
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            RunModeOverride = RunMode.StandardUser,
+            BackupRightsOverride = false,
+            OpenFileOverride = path =>
+            {
+                logLock.Take(Assert.Single(Directory.GetFiles(Path.Join(t.Output, "logs"))));
+                cts.Cancel();
+                return File.OpenRead(path);
+            },
+        }, null, cts.Token);
+
+        Assert.Equal(ExitCodes.Error, r.ExitCode); // the log is incomplete, as when the disk is full
+        JsonElement summary = Records(r)[^1];
+        Assert.Equal("summary", summary.GetProperty("type").GetString());
+        Assert.Equal("interrupted", summary.GetProperty("status").GetString());
+        Assert.DoesNotContain("Scan interrupted by the user.", logLock.ReadLog(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Stands in for a full disk: locks the log from its current end on, so that every later write to it fails.
+    /// </summary>
+    private sealed class LogLock : IDisposable
+    {
+        private FileStream? _log;
+
+        public void Take(string path)
+        {
+            _log = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            _log.Lock(_log.Length, 1 << 20);
+        }
+
+        public string ReadLog()
+        {
+            Assert.NotNull(_log);
+            _log.Position = 0;
+            var text = new byte[_log.Length];
+            _log.ReadExactly(text);
+            return Encoding.UTF8.GetString(text);
+        }
+
+        public void Dispose() => _log?.Dispose();
+    }
+
+    [Fact]
     public void Progress_gets_each_redacted_path_and_the_bytes_done()
     {
         using var t = new TempFolder();
