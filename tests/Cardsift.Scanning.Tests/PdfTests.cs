@@ -923,8 +923,15 @@ public class PdfTests
     }
 
     /// <summary>
-    /// A small PDF whose page shows a million glyphs in a font with 100,000 ranges, none of which holds them: a search
-    /// through them all would take minutes. The card number after them is still found.
+    /// How long a scan in the stall tests may take. Their sizes are chosen so that it takes well under a second, and
+    /// more than twice this limit without the protection they test. Mutation testing runs them over a thousand times, so
+    /// they're no bigger than that needs. Measure both again before you change a size or the limit.
+    /// </summary>
+    private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// A small PDF whose page shows 100,000 glyphs in a font with 100,000 ranges, none of which holds them: a search
+    /// through them all at each glyph would take far too long. The card number after them is still found.
     /// </summary>
     [Theory]
     [InlineData("text")]
@@ -933,7 +940,7 @@ public class PdfTests
     public void Font_with_many_ranges_doesnt_stall_the_scan(string ranges)
     {
         const int Ranges = 100_000;
-        const int Glyphs = 1_000_000;
+        const int Glyphs = 100_000;
         static string Repeat(string s) => new StringBuilder().Insert(0, s, Ranges).ToString();
 
         var b = new PdfBuilder();
@@ -949,7 +956,7 @@ public class PdfTests
         using var t = new TempFolder();
         string path = t.WriteBytes("doc.pdf", pdf);
         using var scanner = new FileScanner();
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // takes about a second
+        using var limit = new CancellationTokenSource(StallLimit);
         var events = new List<FileEvent>();
         FileScanResult result = scanner.ScanEvents(path, events.Add, limit.Token);
 
@@ -1030,7 +1037,7 @@ public class PdfTests
 
     /// <summary>
     /// Small PDFs in which one long object is used many times over, by glyphs or by fonts: going through it at each use
-    /// would take minutes, and copying it gigabytes. The card number at the end is still found.
+    /// would take far too long. The card number at the end is still found.
     /// </summary>
     [Theory]
     [InlineData("text of a glyph")]
@@ -1047,33 +1054,33 @@ public class PdfTests
         var b = new PdfBuilder();
         b.Helvetica();
         int shared;
-        int fonts = 5000;
+        int fonts = 1500;
         int glyphs = 1;
         string font;
         switch (which)
         {
             case "text of a glyph":
                 shared = b.AddStream("", Latin1($"1 beginbfchar <6161> <{Repeat("0041", 900_000)}> endbfchar"));
-                (font, fonts, glyphs) = (Composite("", $"/ToUnicode {shared} 0 R"), 1, 100_000);
+                (font, fonts, glyphs) = (Composite("", $"/ToUnicode {shared} 0 R"), 1, 2000);
                 break;
             case "glyph name":
-                (font, fonts, glyphs) = ($"<</Subtype /Type1 /Encoding <</Differences [97 /uni{Repeat("0041", 100_000)}]>>>>", 1, 100_000);
+                (font, fonts, glyphs) = ($"<</Subtype /Type1 /Encoding <</Differences [97 /uni{Repeat("0041", 100_000)}]>>>>", 1, 10_000);
                 break;
             case "width table of many fonts":
-                shared = b.Add($"[{Repeat("9 9 1 ", 100_000)}]");
+                shared = b.Add($"[{Repeat("9 9 1 ", 50_000)}]");
                 font = Composite($"/W {shared} 0 R");
                 break;
             case "width list of many fonts":
-                shared = b.Add($"[{Repeat("1 ", 300_000)}]");
+                shared = b.Add($"[{Repeat("1 ", 200_000)}]");
                 font = Composite($"/W [0 {shared} 0 R]");
                 break;
             case "width list many times in one font":
                 shared = b.Add($"[{Repeat("1 ", 300_000)}]");
-                (font, fonts) = (Composite($"/W [{Repeat($"0 {shared} 0 R ", 50_000)}]"), 1);
+                (font, fonts) = (Composite($"/W [{Repeat($"0 {shared} 0 R ", 5000)}]"), 1);
                 break;
             default:
                 shared = b.Add($"[65 {Repeat("/a ", 300_000)}]");
-                font = $"<</Subtype /Type1 /Encoding <</Differences {shared} 0 R>>>>";
+                (font, fonts) = ($"<</Subtype /Type1 /Encoding <</Differences {shared} 0 R>>>>", 4500);
                 break;
         }
 
@@ -1092,7 +1099,7 @@ public class PdfTests
         using var t = new TempFolder();
         string path = t.WriteBytes("doc.pdf", b.Build(b.Pages($"<</Font <<{resources}>>>>", c)));
         using var scanner = new FileScanner();
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30)); // takes about a second
+        using var limit = new CancellationTokenSource(StallLimit);
         var events = new List<FileEvent>();
         FileScanResult result = scanner.ScanEvents(path, events.Add, limit.Token);
 
