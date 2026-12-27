@@ -1,0 +1,13 @@
+{
+  "stryker-config": {
+    "project": "Cardsift.Pdf.csproj",
+    "test-projects": ["Cardsift.Pdf.Tests.csproj", "../Cardsift.Scanning.Tests/Cardsift.Scanning.Tests.csproj"],
+    "test-case-filter": "FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdfs_in_one_zip_share_the_limit_on_repeated_forms&FullyQualifiedName!~Cardsift.Scanning.Tests.PdfInArchiveTests.Pdf_that_draws_one_form_on_every_page_doesnt_stop_the_zip",
+    "reporters": ["progress", "html", "json", "markdown"],
+    "thresholds": {
+      "high": 90,
+      "low": 75,
+      "break": 70
+    }
+  }
+}

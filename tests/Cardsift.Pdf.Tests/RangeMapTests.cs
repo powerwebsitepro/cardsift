@@ -1,4 +1,4 @@
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>Looking up character codes in the ranges of a PDF font, see RangeMap.cs.</summary>
 public class RangeMapTests

@@ -1,5 +1,5 @@
 # Slow checks: fuzzing and mutation testing. Runs nightly; opens (or updates) an issue when a check fails.
-# Also runs a short version on pull requests that change this workflow or the fuzz project.
+# Also runs a short version on pull requests that change this workflow or a fuzz project.
 name: Nightly
 
 on:
@@ -10,8 +10,10 @@ on:
     paths:
       - ".github/workflows/nightly.yml"
       - "tests/Cardsift.Detection.Fuzz/**"
+      - "tests/Cardsift.Pdf.Fuzz/**"
       - ".config/dotnet-tools.json"
       - "stryker-config.json"
+      - "stryker-config.pdf.json"
       - "stryker-config.scanning.json"
 
 permissions:
@@ -23,10 +25,23 @@ env:
 
 jobs:
   fuzz:
-    name: Fuzz detector
+    name: Fuzz ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: detector
+            project: Cardsift.Detection
+            seed: cp tests/Cardsift.Detection.Fuzz/corpus/* corpus/
+            options: -max_len=4096
+          - part: PDF parser
+            project: Cardsift.Pdf
+            seed: dotnet "$RUNNER_TEMP/fuzz/Cardsift.Pdf.Fuzz.dll" --write-corpus corpus
+            options: -max_len=16384 -dict=tests/Cardsift.Pdf.Fuzz/pdf.dict
     env:
+      PROJECT: ${{ matrix.project }}
       FUZZ_SECONDS: ${{ github.event_name == 'pull_request' && '60' || '1800' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,27 +63,31 @@ jobs:
 
       - name: Build fuzz target
         run: |
-          dotnet restore tests/Cardsift.Detection.Fuzz --locked-mode
-          dotnet publish tests/Cardsift.Detection.Fuzz --no-restore -c Release -o "$RUNNER_TEMP/fuzz"
+          dotnet restore "tests/$PROJECT.Fuzz" --locked-mode
+          dotnet publish "tests/$PROJECT.Fuzz" --no-restore -c Release -o "$RUNNER_TEMP/fuzz"
 
       - name: Self-test (without libFuzzer)
-        run: dotnet "$RUNNER_TEMP/fuzz/Cardsift.Detection.Fuzz.dll" --self-test 100000
+        run: dotnet "$RUNNER_TEMP/fuzz/$PROJECT.Fuzz.dll" --self-test 100000
 
-      - name: Instrument detector
-        run: dotnet sharpfuzz "$RUNNER_TEMP/fuzz/Cardsift.Detection.dll"
+      # Before the library is instrumented: after that it runs only under libFuzzer.
+      - name: Seed corpus
+        run: |
+          mkdir -p corpus crashes
+          ${{ matrix.seed }}
+
+      - name: Instrument ${{ matrix.part }}
+        run: dotnet sharpfuzz "$RUNNER_TEMP/fuzz/$PROJECT.dll"
 
       - name: Fuzz
         run: |
-          mkdir -p corpus crashes
-          cp tests/Cardsift.Detection.Fuzz/corpus/* corpus/
-          "$RUNNER_TEMP/libfuzzer-dotnet-driver" --target_path="$RUNNER_TEMP/fuzz/Cardsift.Detection.Fuzz" \
-            -max_total_time="$FUZZ_SECONDS" -max_len=4096 -timeout=10 -artifact_prefix=crashes/ corpus
+          "$RUNNER_TEMP/libfuzzer-dotnet-driver" --target_path="$RUNNER_TEMP/fuzz/$PROJECT.Fuzz" \
+            -max_total_time="$FUZZ_SECONDS" ${{ matrix.options }} -timeout=10 -artifact_prefix=crashes/ corpus
 
       - name: Upload crashing inputs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: fuzz-crashes
+          name: fuzz-crashes-${{ matrix.project }}
           path: crashes/
           retention-days: 30
 
@@ -103,7 +122,7 @@ jobs:
 
   mutation-scanning:
     name: Mutation testing (scanner, ${{ matrix.part }})
-    # Cardsift.Scanning is Windows-only (file system, ACLs, Windows APIs).
+    # Cardsift.Scanning is Windows-only (file system, ACLs, Windows APIs). Its tests cover Cardsift.Pdf too.
     runs-on: windows-latest
     # In one job, the same commit took from about 2 hours to more than 3, depending on the runner. The parts run at
     # the same time, each on its own runner.
@@ -111,22 +130,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every source file belongs to exactly one part. A new file with "Pdf" in its name goes to "PDF text", any
-        # other new file to "other". A file added to "PDF files" must also be left out of "PDF text".
+        # Every source file of the two projects belongs to exactly one part. A new file in Cardsift.Pdf goes to "PDF
+        # text", one in Cardsift.Scanning to "other". A file added to "PDF files" must also be left out of "PDF text".
         include:
           - part: PDF files
             report: pdf-files
+            tests: Cardsift.Pdf.Tests
+            config: stryker-config.pdf.json
             mutate: >-
-              -m "**/FileScanner.Pdf.cs" -m "**/PdfDocument.cs" -m "**/PdfSecurity.cs" -m "**/PdfDecoders.cs"
+              -m "**/PdfDocument.cs" -m "**/PdfSecurity.cs" -m "**/PdfDecoders.cs"
           - part: PDF text
             report: pdf-text
+            tests: Cardsift.Pdf.Tests
+            config: stryker-config.pdf.json
             mutate: >-
-              -m "**/*Pdf*.cs"
-              -m "!**/FileScanner.Pdf.cs" -m "!**/PdfDocument.cs" -m "!**/PdfSecurity.cs" -m "!**/PdfDecoders.cs"
+              -m "!**/PdfDocument.cs" -m "!**/PdfSecurity.cs" -m "!**/PdfDecoders.cs"
+          - part: PDF scanning
+            report: pdf-scanning
+            tests: Cardsift.Scanning.Tests
+            config: stryker-config.scanning.json
+            mutate: >-
+              -m "**/FileScanner.Pdf.cs"
           - part: other
             report: other
+            tests: Cardsift.Scanning.Tests
+            config: stryker-config.scanning.json
             mutate: >-
-              -m "!**/*Pdf*.cs"
+              -m "!**/FileScanner.Pdf.cs"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -139,17 +169,17 @@ jobs:
       - name: Restore tools
         run: dotnet tool restore
 
-      # Fails when this part's mutation score drops below the "break" threshold in stryker-config.scanning.json.
-      - name: Stryker (Cardsift.Scanning)
-        working-directory: tests/Cardsift.Scanning.Tests
-        run: dotnet stryker --config-file ../../stryker-config.scanning.json ${{ matrix.mutate }}
+      # Fails when this part's mutation score drops below the "break" threshold in its config file.
+      - name: Stryker (${{ matrix.part }})
+        working-directory: tests/${{ matrix.tests }}
+        run: dotnet stryker --config-file ../../${{ matrix.config }} ${{ matrix.mutate }}
 
       - name: Upload report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutation-report-scanning-${{ matrix.report }}
-          path: tests/Cardsift.Scanning.Tests/StrykerOutput/
+          path: tests/${{ matrix.tests }}/StrykerOutput/
           retention-days: 14
 
   report-failure:
@@ -186,7 +216,7 @@ jobs:
           number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
           body="The nightly fuzzing or mutation testing run did not pass: $RUN_URL
 
-          $(describe "Fuzz detector" "$FUZZ_RESULT")
+          $(describe "Fuzzing" "$FUZZ_RESULT")
           $(describe "Mutation testing" "$MUTATION_RESULT")
           $(describe "Mutation testing (scanner)" "$MUTATION_SCANNING_RESULT")"
           if [ -n "$number" ]; then

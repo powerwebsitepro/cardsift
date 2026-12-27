@@ -11,10 +11,14 @@
       "cardsift.detection": {
         "type": "Project"
       },
+      "cardsift.pdf": {
+        "type": "Project"
+      },
       "cardsift.scanning": {
         "type": "Project",
         "dependencies": {
-          "Cardsift.Detection": "[0.1.0-beta.3, )"
+          "Cardsift.Detection": "[0.2.0, )",
+          "Cardsift.Pdf": "[0.2.0, )"
         }
       }
     },

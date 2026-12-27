@@ -2,7 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>Writes small PDF files for tests: numbered objects, streams (Flate-compressed or not), an xref and a trailer.</summary>
 internal sealed class PdfBuilder

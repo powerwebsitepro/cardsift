@@ -1,7 +1,7 @@
 using System.Text;
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>Reading PDF fonts: character codes, the text they stand for, and glyph widths, see PdfFont.cs.</summary>
 public class PdfFontTests

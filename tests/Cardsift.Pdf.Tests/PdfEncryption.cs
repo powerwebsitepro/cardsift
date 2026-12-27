@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>
 /// Encrypts strings and streams for test PDFs with the standard security handler (ISO 32000-1, section 7.6.3, and

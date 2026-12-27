@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>A PDF transformation matrix <c>[a b c d e f]</c> (ISO 32000-1, section 8.3.4).</summary>
 internal readonly record struct PdfMatrix(double A, double B, double C, double D, double E, double F)

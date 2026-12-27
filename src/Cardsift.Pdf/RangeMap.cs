@@ -1,6 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>
 /// Maps ranges of character codes to values. Where ranges overlap, the one added first wins.

@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>Opening encrypted PDFs and decrypting their strings and streams, see PdfSecurity.cs.</summary>
 public class PdfSecurityTests
@@ -84,6 +84,26 @@ public class PdfSecurityTests
     public void Handler_that_cant_be_used_gives_none(string from, string to)
     {
         using Opened o = Open(PdfEncryption.Aes128().Dict.Replace(from, to, StringComparison.Ordinal));
+        Assert.Null(o.Security);
+    }
+
+    /// <summary>
+    /// Found by fuzzing: a 256-bit key with a cipher that makes a key for each object didn't fit its buffer, which threw.
+    /// </summary>
+    [Theory]
+    [InlineData("/V 5", "/CFM /AESV3", "/CFM /AESV2")]
+    [InlineData("/V 5", "/CFM /AESV3", "/CFM /V2")]
+    [InlineData("/V 5", "/StrF /StdCF", "/StrF /Old")]
+    [InlineData("/V 5", "/StmF /StdCF", "/StmF /Old /EFF /StdCF")]
+    [InlineData("/V 5", "/StmF /StdCF", "/StmF /StdCF /EFF /Old")]
+    [InlineData("/V 4", "/CFM /AESV2", "/CFM /AESV3")]
+    public void Cipher_that_the_key_doesnt_fit_gives_no_handler(string version, string from, string to)
+    {
+        string dict = (version == "/V 5" ? PdfEncryption.Aes256() : PdfEncryption.Aes128()).Dict;
+        Assert.Contains(version, dict, StringComparison.Ordinal);
+        Assert.Contains(from, dict, StringComparison.Ordinal);
+        using Opened o = Open(dict.Replace(from, to, StringComparison.Ordinal)
+            .Replace("/CF <<", "/CF <</Old <</CFM /AESV2 /Length 16>> ", StringComparison.Ordinal));
         Assert.Null(o.Security);
     }
 

@@ -1,4 +1,4 @@
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>
 /// The widths in a CID font's <c>/W</c> array (ISO 32000-1, section 9.7.4.3): <c>c [w1 w2 ...]</c> and

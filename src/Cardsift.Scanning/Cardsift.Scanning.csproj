@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Cardsift.Detection\Cardsift.Detection.csproj" />
+    <ProjectReference Include="..\Cardsift.Pdf\Cardsift.Pdf.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Cardsift.Scanning.Tests" />

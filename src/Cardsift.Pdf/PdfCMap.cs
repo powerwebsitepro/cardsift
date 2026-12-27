@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>
 /// A CMap (ISO 32000-1, section 9.10.3, and Adobe technical note 5411): its code space, and its <c>bfchar</c> and

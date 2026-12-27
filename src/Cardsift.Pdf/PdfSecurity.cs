@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 
-namespace Cardsift.Scanning;
+namespace Cardsift.Pdf;
 
 /// <summary>
 /// The standard security handler (ISO 32000-1, section 7.6.3, and ISO 32000-2 for 256-bit AES), for PDFs that open
@@ -52,7 +52,8 @@ internal sealed class PdfSecurity : IDisposable
 
     /// <summary>
     /// The handler for <paramref name="doc"/>, when it's encrypted with the standard handler and its user password is
-    /// empty; <see langword="null"/> when it needs a password, or uses another handler (certificates, an app's own).
+    /// empty; <see langword="null"/> when it needs a password, uses another handler (certificates, an app's own), or has
+    /// a cipher its key doesn't fit.
     /// </summary>
     public static PdfSecurity? Open(PdfDocument doc, ReadOnlySpan<byte> file)
     {
@@ -99,6 +100,13 @@ internal sealed class PdfSecurity : IDisposable
 
             default:
                 return null; // V 3 was never published; later versions don't exist yet
+        }
+
+        // 256-bit AES comes with /V 5 and the other ciphers with earlier versions: the key doesn't fit another one.
+        Cipher[] ciphers = [streams, strings, files];
+        if (ciphers.Any(c => c != Cipher.None && (c == Cipher.Aes256) != (v == 5)))
+        {
+            return null;
         }
 
         byte[] o = String(doc, file, enc["O"]);

@@ -1,6 +1,6 @@
-using static Cardsift.Scanning.Tests.PdfBuilder;
+using static Cardsift.Pdf.Tests.PdfBuilder;
 
-namespace Cardsift.Scanning.Tests;
+namespace Cardsift.Pdf.Tests;
 
 /// <summary>The LZW and ASCII85 decoders on their own, see PdfDecoders.cs.</summary>
 public class PdfDecodersTests

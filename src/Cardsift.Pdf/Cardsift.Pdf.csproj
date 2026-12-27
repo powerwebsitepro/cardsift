@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- No Windows code here: this is the largest part of cardsift that reads untrusted input, and it's fuzzed on Linux. -->
+  <PropertyGroup>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- cardsift.exe is trimmed; this makes every build warn (and so fail) on code that trimming could break. -->
+    <IsTrimmable>true</IsTrimmable>
+    <Description>PDF parser for cardsift: objects, decryption, stream decoders, fonts and page text.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cardsift.Scanning" />
+    <InternalsVisibleTo Include="Cardsift.Scanning.Tests" />
+    <InternalsVisibleTo Include="Cardsift.Pdf.Tests" />
+    <InternalsVisibleTo Include="Cardsift.Pdf.Fuzz" />
+  </ItemGroup>
+</Project>
