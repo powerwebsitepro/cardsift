@@ -102,7 +102,7 @@ public class AudioFormatsTests
         using var scanner = new FileScanner();
         int findings = 0;
         FileScanResult result = scanner.Scan(path, _ => findings++, CancellationToken.None);
-        Assert.True(result.IsAudio);
+        Assert.Equal(MediaKind.Audio, result.Media);
         Assert.Equal(0, findings);
         Assert.True(scanner.Buffer.IndexOfAnyExcept((byte)0) < 0);
     }

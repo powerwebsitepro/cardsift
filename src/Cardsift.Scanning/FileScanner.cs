@@ -11,7 +11,7 @@ internal enum FileOutcome
     Error,
 }
 
-internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, bool IsImage = false, bool IsVideo = false, bool IsAudio = false, bool IsFont = false, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0, long NestedArchives = 0, long NestedNotLocked = 0, bool IsPdf = false, long PdfPages = 0, bool PdfNotLocked = false, long PdfsInside = 0);
+internal readonly record struct FileScanResult(FileOutcome Outcome, long Bytes, NotScannedReason Reason = default, Exception? Error = null, bool IsContainer = false, MediaKind Media = MediaKind.None, bool IsArchive = false, bool IsOpenedArchive = false, long ArchiveEntries = 0, long NestedArchives = 0, long NestedNotLocked = 0, bool IsPdf = false, long PdfPages = 0, bool PdfNotLocked = false, long PdfsInside = 0);
 
 /// <summary>
 /// Scans one file at a time with one reusable, pinned read buffer and one detection session.
@@ -131,24 +131,9 @@ internal sealed partial class FileScanner : IDisposable
                 used = Math.Max(used, n);
                 if (total == 0)
                 {
-                    if (ImageFormats.IsImage(_buffer.AsSpan(0, n)))
+                    if (MediaFormats.Detect(_buffer.AsSpan(0, n)) is var media and not MediaKind.None)
                     {
-                        return new FileScanResult(FileOutcome.Scanned, n, IsImage: true); // skipped: see ImageFormats
-                    }
-
-                    if (VideoFormats.IsVideo(_buffer.AsSpan(0, n)))
-                    {
-                        return new FileScanResult(FileOutcome.Scanned, n, IsVideo: true); // skipped: see VideoFormats
-                    }
-
-                    if (AudioFormats.IsAudio(_buffer.AsSpan(0, n)))
-                    {
-                        return new FileScanResult(FileOutcome.Scanned, n, IsAudio: true); // skipped: see AudioFormats
-                    }
-
-                    if (FontFormats.IsFont(_buffer.AsSpan(0, n)))
-                    {
-                        return new FileScanResult(FileOutcome.Scanned, n, IsFont: true); // skipped: see FontFormats
+                        return new FileScanResult(FileOutcome.Scanned, n, Media: media); // skipped: see MediaFormats
                     }
 
                     // Opened and its entries scanned. Reading a ZIP means jumping to its directory at the end, so

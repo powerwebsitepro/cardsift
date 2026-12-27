@@ -214,7 +214,7 @@ internal sealed partial class FileScanner
                 {
                     first = false;
                     ReadOnlySpan<byte> start = _buffer.AsSpan(0, n);
-                    if (ImageFormats.IsImage(start) || VideoFormats.IsVideo(start) || AudioFormats.IsAudio(start) || FontFormats.IsFont(start))
+                    if (MediaFormats.Detect(start) != MediaKind.None)
                     {
                         return EntryOutcome.Skipped;
                     }

@@ -164,6 +164,26 @@ public sealed class ScanResult
     public IReadOnlyList<FileWithFindings> FindingFiles =>
         [.. _filesByLevel.SelectMany(l => l).Take(FindingFilesShown)];
 
+    /// <summary>Counts a file skipped because of what it is.</summary>
+    internal void CountSkipped(MediaKind kind)
+    {
+        switch (kind)
+        {
+            case MediaKind.Image:
+                ImagesSkipped++;
+                break;
+            case MediaKind.Video:
+                VideosSkipped++;
+                break;
+            case MediaKind.Audio:
+                AudioSkipped++;
+                break;
+            case MediaKind.Font:
+                FontsSkipped++;
+                break;
+        }
+    }
+
     /// <summary>Remembers a file with findings, if there's still room for its level.</summary>
     internal void AddFindingFile(FileWithFindings file)
     {

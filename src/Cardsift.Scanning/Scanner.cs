@@ -273,27 +273,9 @@ public static class Scanner
     private static void RecordOutcome(string path, FileScanResult outcome, FileFindings findings, ReportWriter report, ScanLog log,
         ScanResult result, RunMode runMode)
     {
-        if (outcome.IsImage)
+        if (outcome.Media != MediaKind.None)
         {
-            result.ImagesSkipped++;
-            return;
-        }
-
-        if (outcome.IsVideo)
-        {
-            result.VideosSkipped++;
-            return;
-        }
-
-        if (outcome.IsAudio)
-        {
-            result.AudioSkipped++;
-            return;
-        }
-
-        if (outcome.IsFont)
-        {
-            result.FontsSkipped++;
+            result.CountSkipped(outcome.Media);
             return;
         }
 
