@@ -64,6 +64,9 @@ public sealed class ScanOptions
     /// <summary>Overrides how files are opened (tests only).</summary>
     internal Func<string, Stream>? OpenFileOverride { get; init; }
 
+    /// <summary>Overrides how the scanner of each scanning thread is created (tests only).</summary>
+    internal Func<FileScanner>? CreateScannerOverride { get; init; }
+
     /// <summary>Overrides whether backup rights are tried (tests only). By default they are tried for administrator scans.</summary>
     internal bool? BackupRightsOverride { get; init; }
 
