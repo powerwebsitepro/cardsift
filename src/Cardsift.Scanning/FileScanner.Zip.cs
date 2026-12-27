@@ -291,7 +291,7 @@ internal sealed partial class FileScanner
         {
             while (length < atLeast)
             {
-                int n = data.Read(_storage, _buffer.Offset + length, Math.Min(readSize, _buffer.Count - length));
+                int n = data.Read(_buffer.Array!, _buffer.Offset + length, Math.Min(readSize, _buffer.Count - length));
                 if (n == 0)
                 {
                     return new EntryBlock(length, EntryOutcome.Read, null);

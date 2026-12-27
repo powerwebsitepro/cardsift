@@ -136,7 +136,7 @@ internal sealed partial class FileScanner
             // Full: more data means a bigger buffer, up to the limit, so it's read into the read buffer first.
             int read = room > 0
                 ? data.Read(target.Array!, target.Offset + copy.Length, Math.Min(room, InflateRead))
-                : data.Read(_storage, _buffer.Offset, InflateRead);
+                : data.Read(_buffer.Array!, _buffer.Offset, InflateRead);
             if (read == 0)
             {
                 return CopyOutcome.Copied;
