@@ -280,11 +280,13 @@ Cardsift.Detection  detection, validation, masking (no Windows APIs, no I/O)
 A hand-written streaming state machine, not regular expressions (regex is used only as an independent reference in tests). Reasons: it must keep state across 1 MB chunk boundaries, search several encodings in one pass, avoid allocating strings for candidates, and stay fast on multi-gigabyte files.
 
 ```csharp
-using var session = detector.StartFile();
-while ((n = stream.Read(buffer)) > 0)
-    foreach (var f in session.Feed(buffer.AsSpan(0, n))) report.Write(f);
-foreach (var f in session.Complete()) report.Write(f);
+using var session = new DetectionSession();
+var findings = new List<Finding>();
+while ((n = stream.Read(buffer)) > 0) session.Feed(buffer.AsSpan(0, n), findings);
+session.Complete(findings);
 ```
+
+`Feed` and `Complete` add findings to the list as they become certain. `Reset` gets the session ready for the next file, so each scanning thread reuses one.
 
 The session keeps a small carry-over window (the longest possible match) so a number split across two chunks is found once.
 
