@@ -225,9 +225,9 @@ public class ConfidenceTests
     public void Evidence_is_the_same_for_every_kind_encoding_and_chunk_split(string format, string prefix, int length, FindingKind kind, Evidence expected)
     {
         string text = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, Generated(prefix, length));
-        foreach (Encoding encoding in new[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode })
+        Encoding[] encodings = [Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode];
+        foreach (byte[] bytes in encodings.Select(e => e.GetBytes(text)))
         {
-            byte[] bytes = encoding.GetBytes(text);
             for (int split = 0; split <= bytes.Length; split++)
             {
                 using var session = new DetectionSession();
