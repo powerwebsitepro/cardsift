@@ -77,7 +77,7 @@ public class RulesTests
     [InlineData(new byte[] { 0x1F, 0x8B }, false)]
     public void Container_signatures(byte[] start, bool expected)
     {
-        Assert.Equal(expected, ContainerFormats.IsContainer(start));
+        Assert.Equal(expected, ContainerFormats.IsArchive(start) || ContainerFormats.IsPdf(start));
     }
 
     [Fact]

@@ -33,7 +33,10 @@ internal static class ContainerFormats
     private static readonly byte[] BzipBlock = [0x31, 0x41, 0x59, 0x26, 0x53, 0x59];
     private static readonly byte[] BzipEnd = [0x17, 0x72, 0x45, 0x38, 0x50, 0x90];
 
-    /// <summary>True for compressed archives, which are skipped after the first read.</summary>
+    /// <summary>
+    /// True for compressed archives. Those that aren't opened (see <see cref="IsZip"/> and <see cref="IsGzip"/>) are
+    /// skipped after the first read.
+    /// </summary>
     public static bool IsArchive(ReadOnlySpan<byte> start)
     {
         foreach (byte[] signature in ArchiveSignatures)
@@ -57,13 +60,10 @@ internal static class ContainerFormats
     public static bool IsGzip(ReadOnlySpan<byte> start) => start.StartsWith(GzipSignature);
 
     /// <summary>
-    /// True for PDF, whose pages cardsift reads (see FileScanner.Pdf.cs). A PDF inside an archive, or too large, is
-    /// scanned raw and listed as a container.
+    /// True for PDF, whose pages cardsift reads, also inside an archive (see FileScanner.Pdf.cs). One that's too large,
+    /// inside another PDF, or that Windows won't lock memory for, is scanned raw and listed as a container.
     /// </summary>
     public static bool IsPdf(ReadOnlySpan<byte> start) => start.StartsWith("%PDF-"u8);
-
-    /// <summary>True for any format whose contents aren't opened: an archive or a PDF.</summary>
-    public static bool IsContainer(ReadOnlySpan<byte> start) => IsArchive(start) || IsPdf(start);
 
     private static bool IsBzip2(ReadOnlySpan<byte> s) =>
         s.Length >= 10 && s.StartsWith("BZh"u8) && s[3] is >= (byte)'1' and <= (byte)'9'

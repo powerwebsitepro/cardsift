@@ -45,7 +45,6 @@ public class ArchiveFormatsTests
     public void Archive_signatures_are_recognized(string name, byte[] start)
     {
         Assert.True(ContainerFormats.IsArchive(start), name);
-        Assert.True(ContainerFormats.IsContainer(start), name);
     }
 
     [Theory]
@@ -56,10 +55,9 @@ public class ArchiveFormatsTests
     }
 
     [Fact]
-    public void Pdf_is_a_container_but_not_an_archive()
+    public void Pdf_is_recognized_and_is_not_an_archive()
     {
         Assert.True(ContainerFormats.IsPdf("%PDF-1.4"u8));
-        Assert.True(ContainerFormats.IsContainer("%PDF-1.4"u8));
         Assert.False(ContainerFormats.IsArchive("%PDF-1.4"u8));
     }
 

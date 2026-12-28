@@ -209,8 +209,9 @@ public sealed class ScanResult
 
     /// <summary>
     /// Archives whose files inside are not opened (7z, RAR, ..., and archives two levels down or too large), and PDFs
-    /// whose pages weren't read (too large, or inside an archive), whose raw bytes are scanned. A known gap, counted separately. ZIP and gzip files on disk are opened, so they
-    /// aren't counted here.
+    /// whose pages weren't read (too large, inside another PDF, or Windows wouldn't lock memory for them), whose raw
+    /// bytes are scanned. A known gap, counted separately. ZIP and gzip files on disk are opened, so they aren't counted
+    /// here.
     /// </summary>
     public long Containers { get; set; }
 
