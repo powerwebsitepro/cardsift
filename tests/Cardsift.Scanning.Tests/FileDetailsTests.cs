@@ -11,7 +11,7 @@ public class FileDetailsTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
         }, null, CancellationToken.None).ReportPath).Select(l => JsonElement.Parse(l))];
 
     [Fact]

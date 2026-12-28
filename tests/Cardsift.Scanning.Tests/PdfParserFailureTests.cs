@@ -158,7 +158,7 @@ public class PdfParserFailureTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             CreateScannerOverride = () => Failing(File.OpenRead, $"near {TestCards.GeneratedVisa}"),
         }, null, CancellationToken.None);

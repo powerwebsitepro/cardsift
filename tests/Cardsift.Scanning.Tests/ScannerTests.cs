@@ -20,7 +20,7 @@ public class ScannerTests
             Exclusions = exclusions ?? [],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = mode,
+            RunMode = mode,
             BackupRightsOverride = false, // an elevated test run would otherwise read the files the tests deny
         }, null, cancellation);
 
@@ -185,7 +185,7 @@ public class ScannerTests
             Targets = [t.Data],
             BackgroundMode = background,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             ScanThreads = requested,
         }, null, CancellationToken.None);
@@ -280,7 +280,7 @@ public class ScannerTests
             BackgroundMode = false,
             OutputRoot = t.Output,
             ProgramFile = program,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
         }, null, default);
 
@@ -418,6 +418,22 @@ public class ScannerTests
     }
 
     [Fact]
+    public void Run_mode_is_detected_when_the_caller_sets_none()
+    {
+        using var t = new TempFolder();
+        t.Write("a.txt", "x");
+        ScanResult r = Scanner.Run(new ScanOptions
+        {
+            Targets = [t.Data],
+            BackgroundMode = false,
+            OutputRoot = t.Output,
+            BackupRightsOverride = false,
+        }, null, CancellationToken.None);
+
+        Assert.Equal(Environment.IsPrivilegedProcess ? RunMode.Administrator : RunMode.StandardUser, r.RunMode);
+    }
+
+    [Fact]
     public void File_name_with_invalid_utf16_does_not_break_the_report()
     {
         // Windows allows unpaired surrogates in file names; the report replaces them with U+FFFD.
@@ -500,7 +516,7 @@ public class ScannerTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             OpenFileOverride = path => path == bad ? throw new InvalidOperationException("boom") : File.OpenRead(path),
         }, null, CancellationToken.None);
 
@@ -524,7 +540,7 @@ public class ScannerTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.Administrator,
+            RunMode = RunMode.Administrator,
             OpenFileOverride = path =>
                 path == locked ? throw new IOException("locked", unchecked((int)0x80070020))
                 : path == gone ? throw new FileNotFoundException("gone")

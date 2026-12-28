@@ -74,7 +74,7 @@ public class ReadErrorTotalsTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             OpenFileOverride = _ => new BadSectorStream(zip, entry41 + GoodPart),
         }, null, CancellationToken.None);

@@ -129,7 +129,7 @@ public class BackupRightsTests
                 Targets = [t.Data],
                 BackgroundMode = false,
                 OutputRoot = t.Output,
-                RunModeOverride = RunMode.Administrator,
+                RunMode = RunMode.Administrator,
                 BackupRightsOverride = true,
             }, null, CancellationToken.None);
 
@@ -162,7 +162,7 @@ public class BackupRightsTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
         }, null, CancellationToken.None);
 
         JsonElement scan = JsonElement.Parse(File.ReadLines(r.ReportPath).First());

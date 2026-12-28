@@ -50,13 +50,12 @@ internal static class App
             ScanThreads = cli.Threads,
             OutputRoot = outputRoot ?? ScanOptions.DefaultOutputRoot,
             ProgramFile = ScanOptions.RunningProgram,
-            RunModeOverride = runMode,
+            RunMode = runMode ?? ScanOptions.CurrentRunMode,
         };
 
         output.WriteLine($"cardsift {Scanner.Version}");
         output.WriteLine($"Scan started:     {ProgressText.FormatTime(DateTimeOffset.Now)}");
-        RunMode mode = runMode ?? NativeMethods.CurrentRunMode();
-        if (mode == RunMode.StandardUser)
+        if (options.RunMode == RunMode.StandardUser)
         {
             output.WriteLine("Limited scan: running as a standard user, so files you can't read are skipped.");
             output.WriteLine("Run as administrator for a full scan.");

@@ -9,7 +9,7 @@ internal sealed record ScanSettings(RunMode RunMode, string OutputRoot, string[]
         string[] own = options.ProgramFile is { } program ? [outputRoot, PathRules.Normalize(program)] : [outputRoot];
         int threads = options.ScanThreads ?? (options.BackgroundMode ? ScanOptions.BackgroundThreads : ScanOptions.FastThreads);
         return new ScanSettings(
-            options.RunModeOverride ?? NativeMethods.CurrentRunMode(),
+            options.RunMode,
             outputRoot,
             [.. options.Targets.Select(PathRules.Normalize)],
             [.. options.Exclusions.Select(PathRules.Normalize).Concat(own).Distinct(StringComparer.OrdinalIgnoreCase)],

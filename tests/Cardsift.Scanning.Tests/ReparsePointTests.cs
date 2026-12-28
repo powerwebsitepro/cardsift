@@ -56,7 +56,7 @@ public class ReparsePointTests
             Targets = [WindowsApps],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
         }, null, CancellationToken.None);
 
@@ -93,7 +93,7 @@ public class ReparsePointTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
         }, null, CancellationToken.None);
         Assert.Equal(ScanStatus.Complete, r.Status);

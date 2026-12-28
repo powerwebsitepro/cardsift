@@ -19,7 +19,7 @@ public class ReportAndLogTests
             Exclusions = exclusions ?? [],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = backupRights,
         }, progress, cancellation);
 
@@ -179,7 +179,7 @@ public class ReportAndLogTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             OpenFileOverride = _ => throw new InvalidOperationException("boom"),
         }, null, CancellationToken.None);
 
@@ -253,7 +253,7 @@ public class ReportAndLogTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             OpenFileOverride = path =>
             {
