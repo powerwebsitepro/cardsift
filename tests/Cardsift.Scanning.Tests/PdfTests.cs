@@ -219,6 +219,59 @@ public class PdfTests
         Assert.Equal($"object {objStm}", Entry(Assert.Single(findings)));
     }
 
+    // An object number, a position and the next object number, which together pass the card checks (Diners Club, 4-6-4).
+    private static string PositionTableNumber() => Enumerable.Range(104_200, 100).Select(position => $"3055 {position} 3056")
+        .First(n => Detection.DetectionSession.Scan(Latin1(n)).Count == 1);
+
+    [Theory]
+    [InlineData("/FlateDecode")]
+    [InlineData(null)] // uncompressed: read in the raw pass, where the table isn't known
+    public void Number_in_an_object_streams_position_table_is_low(string? filter)
+    {
+        // The field value after the table has the same digits, and stays high.
+        string number = PositionTableNumber();
+        string table = $"3054 0 {number} 104377 ";
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        int objStm = b.AddStream($"/Type /ObjStm /N 3 /First {table.Length}", Latin1($"{table}<</FT /Tx /V ({number})>>"), filter);
+        (_, List<JsonElement> findings) = ScanOne(b.Build(b.Pages(F1, c)));
+
+        Assert.Equal(2, findings.Count);
+        Assert.Equal(filter is null ? ["high", "high"] : ["low", "high"], findings.Select(f => f.GetProperty("level").GetString()));
+        if (filter is not null)
+        {
+            Assert.All(findings, f => Assert.Equal($"object {objStm}", Entry(f)));
+            Assert.Equal(["number_list"], findings[0].GetProperty("evidence").EnumerateArray().Select(e => e.GetString()));
+            Assert.Empty(findings[1].GetProperty("evidence").EnumerateArray());
+        }
+    }
+
+    [Fact]
+    public void Numbers_that_look_like_a_position_table_in_page_text_stay_high()
+    {
+        (_, List<JsonElement> findings) = ScanOne(OnePage($"BT /F1 12 Tf 72 720 Td (3054 0 {PositionTableNumber()} 104377) Tj ET"));
+        Assert.Equal("high", Assert.Single(findings).GetProperty("level").GetString());
+    }
+
+    [Theory]
+    [InlineData("<</Type /Font /Subtype /CIDFontType2 /W[3[250 333]{0}[600]]>>")]
+    [InlineData("<</S /P /K[{0}]>>")]
+    public void Number_in_a_width_table_or_structure_list_is_low(string format)
+    {
+        string number = string.Join(' ', TestCards.GeneratedVisa.Chunk(4).Select(g => new string(g)));
+        string body = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, number);
+        var b = new PdfBuilder();
+        b.Helvetica();
+        int c = b.AddStream("", Latin1("BT ET"));
+        b.Add(body); // in the file itself, and in an object stream
+        int objStm = b.AddStream("/Type /ObjStm /N 1 /First 5", Latin1("90 0 " + body));
+        (_, List<JsonElement> findings) = ScanOne(b.Build(b.Pages(F1, c)));
+
+        Assert.Equal([null, $"object {objStm}"], findings.Select(Entry));
+        Assert.All(findings, f => Assert.Equal("low", f.GetProperty("level").GetString()));
+    }
+
     [Fact]
     public void Text_replaced_by_an_update_is_still_found()
     {

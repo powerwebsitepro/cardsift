@@ -117,6 +117,18 @@ public class PdfDocumentTests
     }
 
     [Theory]
+    [InlineData("1 0 2 3 41 42", 8, 8)]
+    [InlineData("1 0\r\n2\t3 41 42", 9, 9)]
+    [InlineData("1 0 (41) 42", 8, 4)]      // /First too large: the table ends where text starts
+    [InlineData("1 -1 41 42", 5, 2)]
+    [InlineData("1 0 41", 0, 0)]
+    public void Object_stream_gives_the_length_of_its_position_table(string decoded, int first, int expected)
+    {
+        PdfDocument doc = Load($"9 0 obj <</Type /ObjStm /N 2 /First {first}>> stream\nxx\nendstream endobj");
+        Assert.Equal(expected, doc.AddObjectStream(Latin1(decoded), doc.Streams[0]));
+    }
+
+    [Theory]
     [InlineData("/N 0 /First 4")]
     [InlineData("/N 1000001 /First 4")]
     [InlineData("/N 1 /First -1")]
@@ -127,7 +139,7 @@ public class PdfDocumentTests
     public void Object_stream_with_bad_counts_is_skipped(string entries)
     {
         PdfDocument doc = Load($"9 0 obj <</Type /ObjStm {entries}>> stream\nxx\nendstream endobj");
-        doc.AddObjectStream(Latin1("1 0 42"), doc.Streams[0]);
+        Assert.Equal(0, doc.AddObjectStream(Latin1("1 0 42"), doc.Streams[0]));
         Assert.Null(Get(doc, 1));
     }
 

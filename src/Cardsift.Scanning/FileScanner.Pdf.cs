@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using Cardsift.Detection;
 using Cardsift.Pdf;
 
 namespace Cardsift.Scanning;
@@ -193,6 +194,9 @@ internal sealed partial class FileScanner
         // The content and forms decoded or copied so far, and whether reading one again was refused (see CountRepeat).
         private readonly HashSet<PdfStream> _decoded = new(ReferenceEqualityComparer.Instance);
         private bool _repeatsCut;
+
+        // How long the table of object numbers and positions at the start of each object stream is.
+        private readonly Dictionary<PdfStream, int> _positionTables = new(ReferenceEqualityComparer.Instance);
 
         // The entry of the page or stream being read.
         private string? _entry;
@@ -466,7 +470,7 @@ internal sealed partial class FileScanner
                 string name = Part("object " + s.ObjectNumber.ToString(CultureInfo.InvariantCulture));
                 using var input = new MemoryStream(file.Array!, file.Offset + s.Start, s.Length, writable: false);
                 using Stream data = filter == PdfFilter.None ? input : OpenPdfStream(doc, file, s, filter);
-                switch (scanner.ReadEntry(data, InflateRead, name, archiveDepth, context with { InPdf = true }, totals))
+                switch (scanner.ReadEntry(data, InflateRead, name, archiveDepth, ContextFor(s), totals))
                 {
                     case EntryOutcome.Damaged:
                         _damagedFirst ??= name;
@@ -478,6 +482,27 @@ internal sealed partial class FileScanner
                         break;
                 }
             }
+        }
+
+        /// <summary>
+        /// The context for reading <paramref name="s"/> in the third pass. In an object stream, a number in the table of
+        /// object numbers and positions (<c>3055 104200 3056 104377</c>) is rated as one in a list of numbers.
+        /// </summary>
+        private ScanContext ContextFor(PdfStream s)
+        {
+            ScanContext inPdf = context with { InPdf = true };
+            if (!_positionTables.TryGetValue(s, out int table) || table == 0)
+            {
+                return inPdf;
+            }
+
+            Action<FileEvent> onEvent = context.OnEvent;
+            return inPdf with
+            {
+                OnEvent = e => onEvent(e.Finding is { } f && f.ByteOffset < table
+                    ? e with { Finding = f.WithEvidence(Evidence.NumberList) }
+                    : e),
+            };
         }
 
         /// <summary>
@@ -498,7 +523,7 @@ internal sealed partial class FileScanner
                 PdfDecode outcome = DecodePdfStream(doc, file, s, arena);
                 if (outcome is PdfDecode.Ok or PdfDecode.Damaged)
                 {
-                    doc.AddObjectStream(arena.Data.Span, s); // a damaged one is listed by the third pass
+                    _positionTables[s] = doc.AddObjectStream(arena.Data.Span, s); // a damaged one is listed by the third pass
                 }
                 else if (outcome == PdfDecode.Unsupported)
                 {
