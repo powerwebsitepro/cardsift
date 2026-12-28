@@ -1,3 +1,6 @@
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+
 namespace Cardsift.Detection;
 
 /// <summary>
@@ -46,14 +49,19 @@ internal static class TestNumbers
         }
 
         Span<char> chars = stackalloc char[PanValidator.MaxLength];
-        for (int i = 0; i < digits.Length; i++)
+        try
         {
-            chars[i] = (char)('0' + digits[i]);
-        }
+            for (int i = 0; i < digits.Length; i++)
+            {
+                chars[i] = (char)('0' + digits[i]);
+            }
 
-        // Only public test numbers can match, but clear the copy anyway: the input may be a real card number.
-        bool found = Set.GetAlternateLookup<ReadOnlySpan<char>>().Contains(chars[..digits.Length]);
-        chars.Clear();
-        return found;
+            return Set.GetAlternateLookup<ReadOnlySpan<char>>().Contains(chars[..digits.Length]);
+        }
+        finally
+        {
+            // Only public test numbers can match, but the input may be a real card number.
+            CryptographicOperations.ZeroMemory(MemoryMarshal.AsBytes(chars));
+        }
     }
 }
