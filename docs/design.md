@@ -272,7 +272,7 @@ Cardsift.Detection  detection, validation, masking (no Windows APIs, no I/O)
 - **Cardsift.Detection** is a reusable library with no Windows dependencies, so Linux support later is cheap and other programs can use it. Its public API returns only masked findings. Whether to publish it on NuGet will be decided later.
 - **Cardsift.Pdf** is the PDF parser (see "PDF files" in 2.2), used only by Cardsift.Scanning, which gives it the locked memory it works in. It's a project of its own because it's the largest part of cardsift that reads untrusted input: without Windows code it can be fuzzed on Linux like the detector.
 - **Cardsift.Scanning** owns everything that touches the file system.
-- **Cardsift.Cli** is thin. A GUI in a later phase (WPF is an option) replaces only this project.
+- **Cardsift.Cli** is thin and uses only the public API of Cardsift.Scanning. A GUI in a later phase (WPF is an option) replaces only this project.
 - Each project has its own test project.
 
 ### 6.1 Detector

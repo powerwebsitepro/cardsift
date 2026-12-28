@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Cardsift.Detection;
 using Cardsift.Scanning;
 
@@ -81,6 +83,15 @@ public class CliTests
         // The release workflow builds with the version from the tag, so don't hard-code it here.
         Assert.Equal($"cardsift {Scanner.Version}", version.ToString().Trim());
         Assert.Matches(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$", Scanner.Version);
+    }
+
+    [Fact]
+    public void Program_uses_only_the_public_api_of_the_scanning_library()
+    {
+        // A GUI must be able to replace the command line without access to the library's internals.
+        string program = typeof(App).Assembly.GetName().Name!;
+        Assert.DoesNotContain(typeof(Scanner).Assembly.GetCustomAttributes<InternalsVisibleToAttribute>(),
+            a => string.Equals(new AssemblyName(a.AssemblyName).Name, program, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

@@ -101,7 +101,7 @@ public class MemoryLockTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             ScanThreads = 8,
         }, null, CancellationToken.None);

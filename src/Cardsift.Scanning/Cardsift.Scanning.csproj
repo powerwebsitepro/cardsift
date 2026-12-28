@@ -13,7 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Cardsift.Scanning.Tests" />
-    <InternalsVisibleTo Include="cardsift" />
     <InternalsVisibleTo Include="Cardsift.Cli.Tests" />
   </ItemGroup>
 </Project>

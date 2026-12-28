@@ -46,7 +46,7 @@ public class ScanPauseTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             Pause = pause,
         }, null, cancellation));

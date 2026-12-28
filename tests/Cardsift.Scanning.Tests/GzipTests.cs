@@ -33,7 +33,7 @@ public class GzipTests
         Targets = [t.Data],
         BackgroundMode = false,
         OutputRoot = t.Output,
-        RunModeOverride = RunMode.StandardUser,
+        RunMode = RunMode.StandardUser,
         BackupRightsOverride = false,
     }, null, CancellationToken.None);
 

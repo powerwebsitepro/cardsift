@@ -61,7 +61,7 @@ public class SizeEstimateTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
         }, recorder, CancellationToken.None);
 
         // Before each file: the sizes of the files before it.

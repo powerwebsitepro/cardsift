@@ -55,8 +55,11 @@ public sealed class ScanOptions
             ? PathRules.Normalize(processPath)
             : null;
 
-    /// <summary>Overrides the detected run mode (tests only).</summary>
-    internal RunMode? RunModeOverride { get; init; }
+    /// <summary>Whether the scan runs with administrator rights. Detected unless set.</summary>
+    public RunMode RunMode { get; init; } = CurrentRunMode;
+
+    /// <summary>The rights this process has.</summary>
+    public static RunMode CurrentRunMode => NativeMethods.CurrentRunMode();
 
     /// <summary>Lets the caller pause and resume the scan; <see langword="null"/> when pausing isn't offered.</summary>
     public ScanPause? Pause { get; init; }

@@ -26,7 +26,7 @@ public class LinkSwapTests
         Targets = targets,
         BackgroundMode = false,
         OutputRoot = t.Output,
-        RunModeOverride = RunMode.StandardUser,
+        RunMode = RunMode.StandardUser,
         BackupRightsOverride = false,
     }, null, CancellationToken.None);
 
@@ -126,7 +126,7 @@ public class LinkSwapTests
             Targets = [t.Data],
             BackgroundMode = false,
             OutputRoot = t.Output,
-            RunModeOverride = RunMode.StandardUser,
+            RunMode = RunMode.StandardUser,
             BackupRightsOverride = false,
             OpenFileOverride = path =>
             {
