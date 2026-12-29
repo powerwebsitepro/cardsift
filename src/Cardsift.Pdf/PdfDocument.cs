@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 
 namespace Cardsift.Pdf;
@@ -527,15 +528,19 @@ internal sealed class PdfDocument
         }
     }
 
+    private static readonly SearchValues<byte> PositionTableBytes = SearchValues.Create("0123456789 \r\n\t\f\0"u8);
+
     /// <summary>
     /// Adds the objects in a decoded object stream (section 7.5.7). They count as defined where the object stream is.
+    /// Returns the length of the table at its start, which gives each object's number and position: up to
+    /// <c>/First</c>, and no further than the digits and white space go, so it never covers an object with text in it.
     /// </summary>
-    public void AddObjectStream(ReadOnlySpan<byte> decoded, PdfStream objectStream)
+    public int AddObjectStream(ReadOnlySpan<byte> decoded, PdfStream objectStream)
     {
         if (Resolve(objectStream.Dict["N"]) is not PdfNumber { Value: > 0 and <= 1_000_000 } count
             || Resolve(objectStream.Dict["First"]) is not PdfNumber { Value: >= 0 } first || first.Value > decoded.Length)
         {
-            return;
+            return 0;
         }
 
         var lex = new PdfLexer(decoded);
@@ -577,6 +582,10 @@ internal sealed class PdfDocument
                 // a damaged object: the rest of the stream is still read
             }
         }
+
+        ReadOnlySpan<byte> table = decoded[..(int)first.Value];
+        int other = table.IndexOfAnyExcept(PositionTableBytes);
+        return other < 0 ? table.Length : other;
     }
 
     /// <summary>Follows references to the object they name; <see langword="null"/> for a missing object.</summary>

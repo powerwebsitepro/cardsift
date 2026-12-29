@@ -42,7 +42,10 @@ public enum Evidence
     UnusualLength = 1 << 2,
     /// <summary>Joined to a word by a hyphen, as in <c>VATIT-…</c>.</summary>
     HyphenatedWord = 1 << 3,
-    /// <summary>A grouped number with another group of four digits right before or after it.</summary>
+    /// <summary>
+    /// A grouped number with another group of four digits right before or after it, or one in a PDF's own lists of
+    /// numbers (glyph widths, page structure, object positions).
+    /// </summary>
     NumberList = 1 << 4,
     /// <summary>Right after <c>:::</c> or a random seed call (<c>rng(</c>, <c>seed(</c>).</summary>
     IdPrefix = 1 << 5,
@@ -82,6 +85,16 @@ public sealed record Finding(
 
     /// <summary>Why the finding got its <see cref="Confidence"/>: every rule that applied.</summary>
     public Evidence Evidence { get; init; }
+
+    /// <summary>
+    /// This finding with <paramref name="more"/> added to its <see cref="Evidence"/>, and rated again: for a caller that
+    /// knows more about the place a number was found in than the text around it shows.
+    /// </summary>
+    public Finding WithEvidence(Evidence more)
+    {
+        Evidence all = Evidence | more;
+        return this with { Evidence = all, Confidence = Lane.Rate(all) };
+    }
 }
 
 /// <summary>Helpers for report names.</summary>

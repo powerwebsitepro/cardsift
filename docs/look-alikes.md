@@ -50,6 +50,9 @@ Rated **high** after full `C:\` scans of the owner's PC and a beta tester's PC, 
 | A webcam model number (16 digits, UnionPay `62`) | Nmap's `nmap-os-db` | a comment naming the device: `# Panasonic BB-HCM381 Model <16 digits> Firmware(Boot) 1.32 …` | high |
 | An example argument (15 digits, Amex `34`) | MySQL's `sys` schema, `format_time.sql` | the usage example in a comment: `mysql> select format_time(<15 digits>);` | high |
 | Made-up numbers for brands not in the published test lists (Mir `2200…`, Discover `6450…`, Troy `9792…`) | zod's tests (`credit-card.test.ts`) | a table of brand and number: `["Mir", "<16 digits>"],` | high |
+| Glyph numbers and widths in a PDF font's width table (16 digits in groups of four) | PDF files with embedded fonts; the same number in five unrelated PDFs on the owner's PC | four numbers between two arrays: `/W[… [250 333]<four groups>[600] …]` | low (PDF array) |
+| Marked-content numbers in a PDF's page structure (16 digits in groups of four) | tagged PDF files, such as product manuals | `/K[<four numbers in a row>]` | low (PDF array) |
+| Object numbers and positions in a PDF object stream (14 digits in groups of 4-6-4, Diners) | large PDF files (3,000 objects or more) | the table at the start of the stream: `3055 104200 3056 104377 …` | low (compressed object streams; the test is in `PdfTests.cs`) |
 
 ## Already rejected
 

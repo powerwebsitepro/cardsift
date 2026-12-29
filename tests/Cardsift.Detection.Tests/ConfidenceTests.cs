@@ -250,6 +250,73 @@ public class ConfidenceTests
         Assert.Equal(Evidence.NumberList, f.Evidence);
     }
 
+    [Theory]
+    [InlineData("/W[3[250 333]{0}[600]]")]             // width table: between two arrays of widths
+    [InlineData("/W [ 3 [ 250 333 ] {0} [ 600 ] ]")]   // the same with spaces
+    [InlineData("/W[3[250 333]\n{0}\n[600]]")]         // and with line breaks
+    [InlineData("/W[{0}[600]]")]                       // at the start of the table
+    [InlineData("/W [ {0} [600]]")]
+    [InlineData("<</S/P/K[{0}]/P 9 0 R>>")]            // structure list
+    [InlineData("<</S/P/K [ {0} 5 0 R]/P 9 0 R>>")]
+    public void Pdf_array_is_a_number_list_in_every_encoding_and_chunk_split(string format)
+    {
+        string text = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, Grouped(Generated("4", 16)));
+        Encoding[] encodings = [Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode];
+        foreach (byte[] bytes in encodings.Select(e => e.GetBytes(text)))
+        {
+            for (int split = 0; split <= bytes.Length; split++)
+            {
+                using var session = new DetectionSession();
+                var findings = new List<Finding>();
+                session.Feed(bytes.AsSpan(0, split), findings);
+                session.Feed(bytes.AsSpan(split), findings);
+                session.Complete(findings);
+                Finding f = Assert.Single(findings);
+                Assert.Equal(Evidence.NumberList, f.Evidence);
+                Assert.Equal(Confidence.Low, f.Confidence);
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("[card]{0}[/card]")]     // forum markup
+    [InlineData("[12]{0}[/card]")]       // a number on one side only
+    [InlineData("[card]{0}[12]")]
+    [InlineData("[12]{0} ok")]
+    [InlineData("[12]{0}[")]             // the input ends at the bracket
+    [InlineData("[12]{0}")]
+    [InlineData("]{0}[12]")]
+    [InlineData("{0}[12]")]
+    [InlineData("[{0}]")]                // a list with one number in it
+    [InlineData("K[{0}]")]
+    [InlineData("/k[{0}]")]              // PDF names are case-sensitive
+    [InlineData("/W[{0}]")]
+    [InlineData("[12]  {0}[12]")]        // two spaces
+    public void Grouped_number_near_other_brackets_stays_high(string format)
+    {
+        string number = Grouped(Generated("4", 16));
+        Assert.Equal(Confidence.High, Single(string.Format(System.Globalization.CultureInfo.InvariantCulture, format, number)).Confidence);
+    }
+
+    [Fact]
+    public void Pdf_array_rule_applies_only_to_grouped_numbers()
+    {
+        Assert.Equal(Confidence.High, Single($"/K[{Generated("4", 16)}]").Confidence);
+        Assert.Equal(Confidence.High, Single($"[12]{Generated("4", 16)}[12]").Confidence);
+    }
+
+    [Fact]
+    public void Added_evidence_is_kept_with_the_rest_and_rates_the_finding_again()
+    {
+        Finding low = Single($"card {Generated("4", 16)}").WithEvidence(Evidence.NumberList);
+        Assert.Equal(Evidence.NumberList, low.Evidence);
+        Assert.Equal(Confidence.Low, low.Confidence);
+
+        Finding test = Single($"card {TestCards.Visa}").WithEvidence(Evidence.NumberList);
+        Assert.Equal(Evidence.TestNumber | Evidence.NumberList, test.Evidence);
+        Assert.Equal(Confidence.Test, test.Confidence);
+    }
+
     [Fact]
     public void Evidence_in_binary_data()
     {

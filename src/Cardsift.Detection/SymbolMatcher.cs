@@ -51,7 +51,8 @@ internal static class SymbolMatcher
 
     /// <summary>
     /// Symbols before a match that the matcher may look at: a decimal point or hyphen and the character before it,
-    /// a group of four digits, its separator and the character before the group, or <c>seed(</c>.
+    /// a group of four digits, its separator and the character before the group, <c>seed(</c>, or the start of a PDF
+    /// array (<c>/K [ </c>, <c>0 ] </c>).
     /// </summary>
     public const int LookBehind = 6;
 
@@ -123,9 +124,53 @@ internal static class SymbolMatcher
         }
 
         byte separator = s[i];
-        return (end < s.Length && s[end] == separator && IsFourDigitGroup(s, end + 1))
+        return InPdfArray(s, start, end) || (end < s.Length && s[end] == separator && IsFourDigitGroup(s, end + 1))
             || (start >= 5 && s[start - 1] == separator && IsFourDigitGroup(s, start - 5));
     }
+
+    /// <summary>
+    /// True when a grouped number is part of a PDF array that holds only small numbers: a font's width table, where a
+    /// glyph number and nested arrays of widths take turns (<c>/W[3[250 333]4111 4112 500 4113[600]]</c>), or a list of
+    /// marked-content numbers in the page structure (<c>/K[4111 4112 4113 4114]</c>). Brackets around a number aren't
+    /// enough, because logs and forum markup put them around anything (<c>[card]4111 1111 1111 1111[/card]</c>): in a
+    /// width table there must be a number on the far side of both.
+    /// </summary>
+    private static bool InPdfArray(ReadOnlySpan<byte> s, int start, int end)
+    {
+        int before = SkipSpaceBack(s, start);
+        if (EndsWithExact(s, before, "/K["u8) || EndsWithExact(s, before, "/K ["u8))
+        {
+            return true;
+        }
+
+        int after = SkipSpace(s, end);
+        if (after >= s.Length || s[after] != '[' || (after = SkipSpace(s, after + 1)) >= s.Length || !IsDigit(s[after]))
+        {
+            return false;
+        }
+
+        if (EndsWithExact(s, before, "/W["u8) || EndsWithExact(s, before, "/W ["u8))
+        {
+            return true;
+        }
+
+        if (before == 0 || s[before - 1] != ']')
+        {
+            return false;
+        }
+
+        int inner = SkipSpaceBack(s, before - 1);
+        return inner > 0 && IsDigit(s[inner - 1]);
+    }
+
+    private static bool EndsWithExact(ReadOnlySpan<byte> s, int p, ReadOnlySpan<byte> text) => s[..p].EndsWith(text);
+
+    // Past one space or line break, if there is one: PDF writers put at most one between the parts of an array.
+    private static int SkipSpace(ReadOnlySpan<byte> s, int p) => p < s.Length && IsSpace(s[p]) ? p + 1 : p;
+
+    private static int SkipSpaceBack(ReadOnlySpan<byte> s, int p) => p > 0 && IsSpace(s[p - 1]) ? p - 1 : p;
+
+    private static bool IsSpace(byte b) => b is (byte)' ' or (byte)'\n' or (byte)'\r';
 
     private static bool IsFourDigitGroup(ReadOnlySpan<byte> s, int start)
     {

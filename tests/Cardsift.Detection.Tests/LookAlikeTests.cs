@@ -107,6 +107,14 @@ public class LookAlikeTests
         Assert.Equal(Confidence.High, Rate(context, prefix, length));
     }
 
+    [Theory]
+    [InlineData("/W[3[250 333 408]{0}[600]4210 4230 500]", "4188")]       // glyph numbers in a font's width table
+    [InlineData("<</S/P/K[{0}]/P 512 0 R/Pg 498 0 R>>", "2411")]          // marked-content numbers in the page structure
+    public void Pdf_array_seen_in_a_full_scan_is_low(string context, string prefix)
+    {
+        Assert.Equal(Confidence.Low, Rate(context, prefix, 16, groupWith: ' '));
+    }
+
     [Fact]
     public void Postgres_catalog_row_is_still_high()
     {
