@@ -110,6 +110,10 @@ jobs:
       # Fails when the mutation score drops below the "break" threshold in stryker-config.json.
       - name: Stryker (Cardsift.Detection)
         working-directory: tests/Cardsift.Detection.Tests
+        env:
+          # Some mutants make a scanning loop add findings forever. Without a limit they can use up the runner's memory,
+          # and GitHub then loses the runner, with no log or report. 3 GB (in hex) for each .NET process.
+          DOTNET_GCHeapHardLimit: "0xC0000000"
         run: dotnet stryker --config-file ../../stryker-config.json
 
       - name: Upload report
