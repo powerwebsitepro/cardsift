@@ -79,5 +79,5 @@ A `finding` has these fields:
 To list only the high-confidence findings, put your report's name in this PowerShell command:
 
 ```powershell
-Get-Content "$env:USERPROFILE\cardsift\reports\cardsift-20261206-214012.jsonl" -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.level -eq 'high' } | Select-Object masked, path, line
+Get-Content "$env:USERPROFILE\cardsift\reports\cardsift-20261206-214012.jsonl" -Encoding utf8 | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.level -eq 'high' } | Select-Object masked, path, entry, line
 ```

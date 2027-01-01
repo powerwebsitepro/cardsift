@@ -21,7 +21,7 @@ ZIP files, formats built on ZIP (DOCX, XLSX, PPTX, JAR and others) and gzip file
 
 - Other compressed archives: 7z, RAR, bzip2, xz, zstd and CAB.
 - Archives more than one level down. A ZIP inside a ZIP is opened, but not a ZIP inside that one.
-- Archives inside an archive that are larger than 64 MB.
+- ZIP files inside an archive that are larger than 64 MB.
 
 Some entries inside an archive can't be read. The report lists them as `not_scanned` with one of these reasons:
 
