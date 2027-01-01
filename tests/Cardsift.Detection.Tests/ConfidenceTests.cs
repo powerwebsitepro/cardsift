@@ -258,6 +258,8 @@ public class ConfidenceTests
     [InlineData("/W [ {0} [600]]")]
     [InlineData("<</S/P/K[{0}]/P 9 0 R>>")]            // structure list
     [InlineData("<</S/P/K [ {0} 5 0 R]/P 9 0 R>>")]
+    [InlineData("<</S/P/K[7 25 0 R {0} 26 0 R 8]/P 9 0 R>>")] // after a reference in the list
+    [InlineData("<</S/P/K[7 25 0 R\n{0}]/P 9 0 R>>")]
     public void Pdf_array_is_a_number_list_in_every_encoding_and_chunk_split(string format)
     {
         string text = string.Format(System.Globalization.CultureInfo.InvariantCulture, format, Grouped(Generated("4", 16)));
@@ -292,6 +294,11 @@ public class ConfidenceTests
     [InlineData("/k[{0}]")]              // PDF names are case-sensitive
     [InlineData("/W[{0}]")]
     [InlineData("[12]  {0}[12]")]        // two spaces
+    [InlineData("25 0 R  {0}")]
+    [InlineData("25 0 r {0}")]           // not a PDF reference
+    [InlineData("x 0 R {0}")]
+    [InlineData("0 R {0}")]
+    [InlineData("25 0 R: {0}")]
     public void Grouped_number_near_other_brackets_stays_high(string format)
     {
         string number = Grouped(Generated("4", 16));

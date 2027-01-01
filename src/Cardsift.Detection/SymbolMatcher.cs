@@ -52,7 +52,7 @@ internal static class SymbolMatcher
     /// <summary>
     /// Symbols before a match that the matcher may look at: a decimal point or hyphen and the character before it,
     /// a group of four digits, its separator and the character before the group, <c>seed(</c>, or the start of a PDF
-    /// array (<c>/K [ </c>, <c>0 ] </c>).
+    /// array (<c>/K [ </c>, <c>0 ] </c>) or an object reference in one (<c>5 0 R </c>).
     /// </summary>
     public const int LookBehind = 6;
 
@@ -131,14 +131,15 @@ internal static class SymbolMatcher
     /// <summary>
     /// True when a grouped number is part of a PDF array that holds only small numbers: a font's width table, where a
     /// glyph number and nested arrays of widths take turns (<c>/W[3[250 333]4111 4112 500 4113[600]]</c>), or a list of
-    /// marked-content numbers in the page structure (<c>/K[4111 4112 4113 4114]</c>). Brackets around a number aren't
+    /// marked-content numbers in the page structure (<c>/K[4111 4112 4113 4114]</c>), also after a reference to another
+    /// object further along in the list (<c>/K[4110 25 0 R 4111 4112 4113 4114]</c>). Brackets around a number aren't
     /// enough, because logs and forum markup put them around anything (<c>[card]4111 1111 1111 1111[/card]</c>): in a
     /// width table there must be a number on the far side of both.
     /// </summary>
     private static bool InPdfArray(ReadOnlySpan<byte> s, int start, int end)
     {
         int before = SkipSpaceBack(s, start);
-        if (EndsWithExact(s, before, "/K["u8) || EndsWithExact(s, before, "/K ["u8))
+        if (EndsWithExact(s, before, "/K["u8) || EndsWithExact(s, before, "/K ["u8) || AfterPdfReference(s, before))
         {
             return true;
         }
@@ -162,6 +163,10 @@ internal static class SymbolMatcher
         int inner = SkipSpaceBack(s, before - 1);
         return inner > 0 && IsDigit(s[inner - 1]);
     }
+
+    // True right after a PDF object reference, such as 25 0 R. The 0 is the object's version, which is almost always 0.
+    private static bool AfterPdfReference(ReadOnlySpan<byte> s, int p) =>
+        p >= 5 && EndsWithExact(s, p, " 0 R"u8) && IsDigit(s[p - 5]);
 
     private static bool EndsWithExact(ReadOnlySpan<byte> s, int p, ReadOnlySpan<byte> text) => s[..p].EndsWith(text);
 
