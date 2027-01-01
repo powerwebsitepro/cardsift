@@ -348,6 +348,7 @@ Met on 2026-12-09 with `0.1.0-beta.3`. For criterion 3: full scans as administra
 | Separate AI review of pull requests | Not planned for now |
 | Signed commits required on `main` | Once the AI's commits are signed |
 | Test data details | After code exists |
+| Unseen test set: public files that cardsift was never tuned on, to measure false alarms and missed cards fairly, because the rules so far come from scans of the same few PCs. Split at random into a practice half (findings may be read to write rules) and a test half (only totals are read), with generated card numbers planted in copies of some files. The repository holds only download links, checksums and the script, not the files | Before more false-positive rules |
 | More false-positive rules (levels and evidence are done) | After beta |
 | Numbers that look like card numbers (IDs, barcodes, phone numbers, IBANs…): tests and context rules; see [look-alikes.md](look-alikes.md) | After beta |
 | ZIP, DOCX, XLSX, gzip, and those inside one another | Done (see 2.2); a third level and other archive formats (7z, RAR, ...) later |
