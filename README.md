@@ -102,6 +102,8 @@ In scripts, use the exit code:
 
 Files that are locked or that your account can't read are skipped, and don't change the exit code. **Exit code 0 means nothing was found in the files cardsift could read**, not that the computer has no card data.
 
+<a id="known-gaps"></a>
+
 ## What it doesn't find
 
 - **Files on other drives.** Only drive `C:\` is scanned for now.
